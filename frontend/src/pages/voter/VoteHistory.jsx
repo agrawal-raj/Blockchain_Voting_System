@@ -11,8 +11,8 @@ import {
     toast,
 } from "react-toastify";
 
-import votingService
-    from "../../services/votingService";
+import VotingSecurityService
+    from "../../services/VotingSecurityService";
 
 import Loader
     from "../../components/common/LoadingSpinner";
@@ -58,7 +58,7 @@ export default function VoteHistory() {
 
 
             const response =
-                await votingService.getVoteHistory();
+                await VotingSecurityService.getVoteHistory();
 
 
             setHistory(
@@ -148,7 +148,7 @@ export default function VoteHistory() {
 
 
             const response =
-                await votingService.verifyVoteBlockchain(
+                await VotingSecurityService.verifyVoteBlockchain(
                     voteId
                 );
 

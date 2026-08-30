@@ -5,7 +5,7 @@ import {
 
 import { useNavigate } from "react-router-dom";
 
-import votingService from "../../../services/votingService";
+import VotingSecurityService from "../../../services/VotingSecurityService";
 
 import ElectionCard from "../../../components/voter/ElectionCard";
 
@@ -52,7 +52,7 @@ export default function ElectionList() {
 
 
             const data =
-                await votingService.getAvailableElections();
+                await VotingSecurityService.getAvailableElections();
 
 
             setElections(

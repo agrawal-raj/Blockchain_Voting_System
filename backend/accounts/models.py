@@ -29,7 +29,9 @@ class User(BaseModel, AbstractBaseUser, PermissionsMixin):
 
     student_id = models.CharField(
         max_length=30,
-        unique=True
+        unique=True,
+        blank = True,
+        null = True
     )
 
     mobile_number = models.CharField(
@@ -75,7 +77,7 @@ class User(BaseModel, AbstractBaseUser, PermissionsMixin):
     REQUIRED_FIELDS = [
         "first_name",
         "last_name",
-        "student_id",
+        
     ]
 
     objects = UserManager()

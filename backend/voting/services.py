@@ -2,7 +2,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import Vote
+from elections.models import Election
+from positions.models import Position
 from candidates.models import Candidate
+from voter_management.models import ElectionEligibility
 
 from audit.models import AuditLog
 from audit.services import AuditService
@@ -10,90 +13,87 @@ from blockchain.services import BlockchainService
 
 
 
-class VotingService:
+
+    
+class VotingSecurityService:
 
     @staticmethod
-    @transaction.atomic
-    def cast_vote(user, candidate_id, request=None):
+    def validate_vote(voter, election, position, candidate):
 
-        candidate = Candidate.objects.select_related(
-            "position",
-            "position__election",
-            "position__election__organization",
-        ).filter(
-            id=candidate_id
-        ).first()
-
-        if not candidate:
-            raise Exception("Candidate not found.")
-
-        election = candidate.position.election
-        AuditService.log(
-            user=user,
-            action=AuditLog.Action.VOTE_REJECTED,
-            module="Voting",
-            description=(
-                f"Vote rejected in election "
-                f"'{candidate.position.election.title}'. "
-                f"Reason: Election not active."
-            ),
-            request=request,
-        )
-        if not election.is_active:
-            raise Exception("Election not found.")
-
-        if election.status != "ACTIVE":
-            raise Exception("Election is not active.")
+        # 1. Election active
+        if election.status != Election.Status.ACTIVE:
+            raise ValueError(
+                "Voting is currently closed."
+            )
 
         now = timezone.now()
 
         if now < election.start_date:
-            raise Exception("Voting has not started yet.")
+            raise ValueError(
+                "Voting has not started yet."
+            )
 
         if now > election.end_date:
-            raise Exception("Election has ended.")
+            raise ValueError(
+                "Voting has ended."
+            )
 
-        existing_vote = Vote.objects.filter(
-            voter=user,
-            candidate__position=candidate.position,
+        # 2. Eligibility
+        eligible = ElectionEligibility.objects.filter(
+            election=election,
+            voter=voter,
+            status=ElectionEligibility.Status.ELIGIBLE,
         ).exists()
 
-        AuditService.log(
-            user=user,
-            action=AuditLog.Action.DUPLICATE_VOTE_ATTEMPT,
-            module="Voting",
-            description=(
-                f"Duplicate vote attempt in election "
-                f"'{candidate.position.election.title}'."
-            ),
-            request=request,
-        )
-        if existing_vote:
-            raise Exception(
+        if not eligible:
+            raise ValueError(
+                "You are not eligible to vote in this election."
+            )
+
+        # 3. Position belongs to election
+        if position.election_id != election.id:
+            raise ValueError(
+                "Invalid position selected."
+            )
+
+        # 4. Candidate belongs to position
+        if candidate.position_id != position.id:
+            raise ValueError(
+                "Invalid candidate selected."
+            )
+
+        # 5. Duplicate vote
+        if Vote.objects.filter(
+            voter=voter,
+            candidate__position=position,
+        ).exists():
+            raise ValueError(
                 "You have already voted for this position."
             )
 
+    @staticmethod
+    @transaction.atomic
+    def cast_vote(voter, election, position, candidate):
+
+        VotingSecurityService.validate_vote(
+            voter,
+            election,
+            position,
+            candidate,
+        )
+
         vote = Vote.objects.create(
-            voter=user,
+            voter=voter,
             candidate=candidate,
         )
-        # Create a new block in the blockchain
-        block = BlockchainService.create_block(vote, user=user, request=request)
 
+        # Update vote count
         candidate.total_votes += 1
         candidate.save(update_fields=["total_votes"])
 
-        AuditService.log(
-            user=user,
-            action=AuditLog.Action.CAST_VOTE,
-            module="Voting",
-            description=(
-                f"Vote cast successfully for election "
-                f"'{candidate.position.election.title}'."
-            ),
-            request=request,
-            object_id=str(vote.id),
-        )
-        
+        # Create blockchain block
+        BlockchainService.create_block(vote, user=voter)
+
+        vote.refresh_from_db()
 
         return vote

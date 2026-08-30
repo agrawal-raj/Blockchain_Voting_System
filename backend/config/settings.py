@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "positions",
     "results",
     "audit",
+    "voter_management",
 
 ]
 INSTALLED_APPS += [

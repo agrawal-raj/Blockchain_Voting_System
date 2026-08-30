@@ -37,6 +37,10 @@ urlpatterns = [
     path("api/audit/",include("audit.urls")),
     path("api/organizations/",include("organizations.urls")),
     path("api/blockchain/", include("blockchain.urls")),
+    path(
+    "api/voter-management/",
+    include("voter_management.urls"),
+),
 ]
 
 urlpatterns += [

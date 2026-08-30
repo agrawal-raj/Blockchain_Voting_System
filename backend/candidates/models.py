@@ -1,7 +1,10 @@
 from django.db import models
 
+from config import settings
 from common.models import BaseModel
 from positions.models import Position
+from elections.models import Election
+from voter_management.models import VoterRegistration
 
 
 class Candidate(BaseModel):
@@ -64,3 +67,172 @@ class Candidate(BaseModel):
 
     def __str__(self):
         return f"{self.first_name} {self.last_name}"
+
+
+class CandidateNominationForm(BaseModel):
+
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        PUBLISHED = "PUBLISHED", "Published"
+        CLOSED = "CLOSED", "Closed"
+
+    election = models.OneToOneField(
+        Election,
+        on_delete=models.CASCADE,
+        related_name="nomination_form",
+    )
+
+    title = models.CharField(max_length=200)
+
+    description = models.TextField(blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.DRAFT,
+    )
+
+    nomination_open = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    nomination_close = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="created_nomination_forms",
+    )
+
+    def __str__(self):
+        return self.title
+
+class CandidateNominationField(BaseModel):
+
+    class FieldType(models.TextChoices):
+        TEXT = "TEXT", "Text"
+        TEXTAREA = "TEXTAREA", "Textarea"
+        NUMBER = "NUMBER", "Number"
+        EMAIL = "EMAIL", "Email"
+        PHONE = "PHONE", "Phone"
+        DATE = "DATE", "Date"
+        FILE = "FILE", "File Upload"
+        IMAGE = "IMAGE", "Image Upload"
+        BOOLEAN = "BOOLEAN", "Yes / No"
+
+    nomination_form = models.ForeignKey(
+        CandidateNominationForm,
+        on_delete=models.CASCADE,
+        related_name="fields",
+    )
+
+    field_key = models.CharField(max_length=100)
+
+    label = models.CharField(max_length=200)
+
+    field_type = models.CharField(
+        max_length=20,
+        choices=FieldType.choices,
+        default=FieldType.TEXT,
+    )
+
+    is_required = models.BooleanField(default=False)
+
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["display_order"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["nomination_form", "field_key"],
+                name="unique_nomination_field_key",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.nomination_form.title} - {self.label}"
+
+
+class CandidateNomination(BaseModel):
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        WITHDRAWN = "WITHDRAWN", "Withdrawn"
+
+    election = models.ForeignKey(
+        Election,
+        on_delete=models.CASCADE,
+        related_name="candidate_nominations",
+    )
+
+    position = models.ForeignKey(
+        Position,
+        on_delete=models.CASCADE,
+        related_name="candidate_nominations",
+    )
+
+    voter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="candidate_nominations",
+    )
+
+    voter_registration = models.ForeignKey(
+        VoterRegistration,
+        on_delete=models.CASCADE,
+        related_name="candidate_nominations",
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_candidate_nominations",
+    )
+
+    approved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    rejection_reason = models.TextField(
+        blank=True,
+        null=True,
+    )
+
+    created_candidate = models.OneToOneField(
+        Candidate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="nomination",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["election", "position", "voter"],
+                name="unique_nomination_per_position",
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.voter.email} - "
+            f"{self.position.title}"
+        )

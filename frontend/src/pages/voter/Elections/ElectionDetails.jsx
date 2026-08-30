@@ -8,7 +8,7 @@ import {
     useParams,
 } from "react-router-dom";
 
-import votingService from "../../../services/votingService";
+import VotingSecurityService from "../../../services/VotingSecurityService";
 
 import Loader from "../../../components/common/LoadingSpinner";
 
@@ -83,9 +83,9 @@ export default function ElectionDetails() {
                 positionData,
             ] = await Promise.all([
 
-                votingService.getAvailableElections(),
+                VotingSecurityService.getAvailableElections(),
 
-                votingService.getElectionDetails(id),
+                VotingSecurityService.getElectionDetails(id),
 
             ]);
 

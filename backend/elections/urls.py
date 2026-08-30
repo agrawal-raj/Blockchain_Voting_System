@@ -4,6 +4,7 @@ from .views import (
     ElectionListCreateView,
     ElectionDetailView, 
     PublishResultsView,
+    MyEligibleElectionListView,
 )
 
 urlpatterns = [
@@ -24,5 +25,10 @@ urlpatterns = [
     PublishResultsView.as_view(),
     name="publish_results",
     ),
+    path(
+    "my-eligible-elections/",
+    MyEligibleElectionListView.as_view(),
+    name="my-eligible-elections",
+),
 
 ]

@@ -10,11 +10,13 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import PermissionDenied
 
 from .models import Election
-from .serializers import ElectionSerializer
+from .serializers import ElectionSerializer, VoterElectionSerializer
 from .permissions import IsAdminUser
 
 from audit.services import AuditService
 from audit.models import AuditLog
+
+from voter_management.services import EligibilityEvaluationService
 
 from drf_spectacular.utils import (
     extend_schema,
@@ -336,5 +338,33 @@ class PublishResultsView(APIView):
                 "message": (
                     "Results published successfully."
                 ),
+            }
+        )
+
+
+class MyEligibleElectionListView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+
+        elections = (
+            EligibilityEvaluationService.get_voter_eligible_elections(
+                request.user
+            )
+            .select_related("organization")
+            .order_by("start_date")
+        )
+
+        serializer = VoterElectionSerializer(
+            elections,
+            many=True,
+            context={"request": request},
+        )
+
+        return Response(
+            {
+                "count": elections.count(),
+                "results": serializer.data,
             }
         )

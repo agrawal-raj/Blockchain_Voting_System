@@ -1,4 +1,5 @@
 from rest_framework import status
+from django.shortcuts import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,9 +14,11 @@ from .serializers import (
     PositionSerializer,
     CandidateVotingSerializer,
     VoteHistorySerializer,
+    CastVoteSerializer,
+    ElectionPositionSerializer,
 )
 
-from .services import VotingService
+from .services import  VotingSecurityService
 
 from elections.models import Election
 from positions.models import Position
@@ -37,7 +40,7 @@ class CastVoteView(APIView):
 
     def post(self, request):
 
-        serializer = VoteSerializer(
+        serializer = CastVoteSerializer(
             data=request.data
         )
 
@@ -45,40 +48,49 @@ class CastVoteView(APIView):
             raise_exception=True
         )
 
-        try:
+        election = get_object_or_404(
+            Election,
+            id=serializer.validated_data["election"],
+        )
 
-            vote = VotingService.cast_vote(
-                request.user,
-                serializer.validated_data["candidate"],
-                request,
+        position = get_object_or_404(
+            Position,
+            id=serializer.validated_data["position"],
+        )
+
+        candidate = get_object_or_404(
+            Candidate,
+            id=serializer.validated_data["candidate"],
+        )
+
+        try:
+            vote = VotingSecurityService.cast_vote(
+                voter=request.user,
+                election=election,
+                position=position,
+                candidate=candidate,
             )
 
-            block = vote.block
-
+        except ValueError as exc:
             return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+            
+
+        return Response(
                 {
                     "success": True,
                     "message": "Vote cast successfully.",
                     "vote_id": str(vote.id),
-                    "block_number": block.block_number,
-                    "block_hash": block.current_hash,
+                    "transaction_hash": vote.transaction_hash,
                 },
                 status=status.HTTP_201_CREATED,
             )
 
-        except Exception as e:
-
-            import traceback
-
-            traceback.print_exc()
-
-            return Response(
-                {
-                    "success": False,
-                    "message": str(e),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
 
 
 @extend_schema(
@@ -438,3 +450,51 @@ class VoteBlockchainVerificationView(APIView):
                 "message": message,
             }
         )
+
+
+class MyVotesView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+
+        votes = Vote.objects.filter(
+            voter=request.user
+        ).select_related(
+            "election",
+            "position",
+            "candidate",
+        )
+
+        serializer = VoteHistorySerializer(
+            votes,
+            many=True,
+        )
+
+        return Response(
+            {
+                "count": votes.count(),
+                "results": serializer.data,
+            }
+        )
+
+
+class ElectionPositionsView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, election_id):
+
+        election = get_object_or_404(
+            Election,
+            id=election_id,
+        )
+
+        positions = election.positions.all()
+
+        serializer = ElectionPositionSerializer(
+            positions,
+            many=True,
+        )
+
+        return Response(serializer.data)

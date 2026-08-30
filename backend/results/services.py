@@ -1,13 +1,19 @@
 from django.db.models import Count
+from decimal import Decimal
+from django.db import transaction
 
 from audit.models import AuditLog
 from audit.services import AuditService
+
+from .models import ElectionResult
 from voting.models import Vote
+from voter_management.models import VoterRegistration
 from positions.models import Position
 from candidates.models import Candidate
 from elections.models import Election
 from organizations.models import Organization
 from blockchain.models import BlockchainBlock
+
 from blockchain.validators import BlockchainValidator
 from rest_framework.exceptions import PermissionDenied
 
@@ -15,6 +21,7 @@ from rest_framework.exceptions import PermissionDenied
 class ResultService:
 
     @staticmethod
+    @transaction.atomic
     def ensure_results_access(user, election):
         """
         Admin users can always view results.
@@ -56,6 +63,7 @@ class ResultService:
         candidates = []
 
         total_votes = Vote.objects.filter(
+            
             candidate__position=position
         ).count()
 
@@ -376,3 +384,162 @@ class ResultService:
             "results": results,
 
         }
+
+
+    @staticmethod
+    @transaction.atomic
+    def calculate_election_results(election):
+        """
+        Calculate official results for every position.
+        Can only run once.
+        """
+
+        # 1. Election must be completed.
+        if election.status != Election.Status.COMPLETED:
+            raise ValueError(
+                "Election must be completed before calculating results."
+            )
+
+        # 2. Prevent duplicate calculation.
+        if ElectionResult.objects.filter(election=election).exists():
+            raise ValueError(
+                "Election results have already been calculated."
+            )
+
+        verified_voters = VoterRegistration.objects.filter(
+            election=election,
+            status=VoterRegistration.Status.VERIFIED,
+        ).count()
+
+        created_results = []
+
+        positions = Position.objects.filter(
+            election=election
+        )
+
+        for position in positions:
+
+            vote_summary = (
+            Vote.objects.filter(
+                candidate__position__election=election,
+                candidate__position=position,
+            )
+            .values("candidate")
+            .annotate(total=Count("id"))
+            .order_by("-total")
+        )
+
+            if not vote_summary.exists():
+                continue
+
+            winner_info = vote_summary.first()
+
+            winner = Candidate.objects.get(
+                id=winner_info["candidate"]
+            )
+
+            winner_votes = winner_info["total"]
+
+            total_votes = Vote.objects.filter(
+                candidate__position__election=election,
+                candidate__position=position,
+            ).count()
+
+            winner_percentage = (
+                Decimal(winner_votes)
+                * Decimal("100")
+                / Decimal(total_votes)
+            )
+
+            turnout_percentage = Decimal("0")
+
+            if verified_voters > 0:
+                turnout_percentage = (
+                    Decimal(total_votes)
+                    * Decimal("100")
+                    / Decimal(verified_voters)
+                )
+
+            winner.total_votes = winner_votes
+            winner.save(update_fields=["total_votes"])
+
+            result = ElectionResult.objects.create(
+                election=election,
+                position=position,
+                winner=winner,
+                total_votes_cast=total_votes,
+                winner_votes=winner_votes,
+                winner_percentage=round(
+                    winner_percentage,
+                    2,
+                ),
+                turnout_percentage=round(
+                    turnout_percentage,
+                    2,
+                ),
+            )
+
+            created_results.append(result)
+
+        return created_results
+
+
+class ResultService:
+
+    @staticmethod
+    def position_candidate_ranking(position):
+        """
+        Returns ranking for all candidates in one position.
+        """
+
+        candidates = Candidate.objects.filter(
+            position=position,
+            is_active=True,
+        )
+
+        rankings = []
+
+        total_votes = Vote.objects.filter(
+            candidate__position=position,
+        ).count()
+
+        for candidate in candidates:
+
+            vote_count = Vote.objects.filter(
+                candidate=candidate,
+            ).count()
+
+            percentage = 0
+
+            if total_votes > 0:
+                percentage = round(
+                    vote_count * 100 / total_votes,
+                    2,
+                )
+
+            rankings.append({
+                "candidate": candidate,
+                "votes": vote_count,
+                "percentage": percentage,
+            })
+
+        rankings.sort(
+            key=lambda item: item["votes"],
+            reverse=True,
+        )
+
+        # Ranking numbers
+        for index, row in enumerate(rankings, start=1):
+            row["rank"] = index
+
+        return rankings
+
+    @staticmethod
+    def detect_tie(position):
+
+        rankings = ResultService.position_candidate_ranking(position)
+
+        if len(rankings) < 2:
+            return False
+
+        return rankings[0]["votes"] == rankings[1]["votes"]

@@ -145,3 +145,86 @@ class VoteVerificationSerializer(serializers.Serializer):
     merkle_root = serializers.CharField()
 
     message = serializers.CharField()
+
+
+class CastVoteSerializer(serializers.Serializer):
+    election = serializers.UUIDField()
+    position = serializers.UUIDField()
+    candidate = serializers.UUIDField()
+
+
+class PositionCandidateSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    election_symbol = serializers.ImageField(read_only=True)
+    photo = serializers.ImageField(read_only=True)
+
+    class Meta:
+        model = Candidate
+        fields = [
+            "id",
+            "first_name",
+            "last_name",
+            "full_name",
+            "gender",
+            "designation",
+            "bio",
+            "photo",
+            "election_symbol",
+            "manifesto",
+            "total_votes",
+        ]
+
+    def get_full_name(self, obj):
+        return f"{obj.first_name} {obj.last_name}"
+
+
+class ElectionPositionSerializer(serializers.ModelSerializer):
+
+    candidates = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Position
+        fields = [
+            "id",
+            "title",
+            "description",
+            "candidates",
+        ]
+
+    def get_candidates(self, obj):
+        candidates = obj.candidates.all().order_by(
+            "first_name", "last_name",
+        )
+        return PositionCandidateSerializer(
+            candidates,
+            many=True,
+        ).data
+
+
+class VoteHistorySerializer(serializers.ModelSerializer):
+
+    election_title = serializers.CharField(
+        source="election.title",
+        read_only=True,
+    )
+
+    position_title = serializers.CharField(
+        source="position.title",
+        read_only=True,
+    )
+
+    candidate_name = serializers.CharField(
+        source="candidate.name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = Vote
+        fields = [
+            "id",
+            "election_title",
+            "position_title",
+            "candidate_name",
+            "transaction_hash",
+            "created_at",
+        ]

@@ -29,3 +29,24 @@ class BlockchainBlockSerializer(serializers.ModelSerializer):
             "nonce",
             "created_at",
         )
+
+
+class BlockchainAuditSerializer(serializers.Serializer):
+    block_number = serializers.IntegerField()
+    vote_id = serializers.UUIDField()
+    candidate = serializers.CharField()
+    verified = serializers.BooleanField()
+    reason = serializers.CharField()
+
+
+class ElectionAuditSummarySerializer(serializers.Serializer):
+    election_id = serializers.UUIDField()
+    election_title = serializers.CharField()
+    organization = serializers.CharField()
+
+    total_blocks = serializers.IntegerField()
+    verified_blocks = serializers.IntegerField()
+    invalid_blocks = serializers.IntegerField()
+
+    verified_percentage = serializers.FloatField()
+    blockchain_valid = serializers.BooleanField()

@@ -1,13 +1,19 @@
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 
 # Create your views here.
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .serializers import PositionResultSerializer
+from audit.services import AuditService
+from results.models import ElectionResult
+from positions.models import Position
+from elections.models import Election
+
+from .serializers import CandidateRankingSerializer, PositionResultSerializer, ElectionResultSerializer
 from .services import ResultService
 from drf_spectacular.utils import extend_schema
+
 
 
 @extend_schema(
@@ -21,16 +27,25 @@ class PositionResultView(APIView):
 
     def get(self, request, position_id):
 
-        result = ResultService.position_result(
-            position_id,
-            user=request.user
+        position = get_object_or_404(
+            Position,
+            id=position_id,
         )
 
-        serializer = PositionResultSerializer(
-            instance=result
-    )
+        ranking = ResultService.position_candidate_ranking(position)
 
-        return Response(serializer.data)
+        serializer = CandidateRankingSerializer(
+            ranking,
+            many=True,
+        )
+
+        return Response({
+            "success": True,
+            "position": position.title,
+            "total_candidates": len(ranking),
+            "tie": ResultService.detect_tie(position),
+            "ranking": serializer.data,
+        })
 
 
 @extend_schema(
@@ -46,13 +61,32 @@ class ElectionResultView(APIView):
 
     def get(self, request, election_id):
 
-        return Response(
-
-            ResultService.election_result(
-                election_id, user=request.user
-            )
-
+        election = get_object_or_404(
+            Election,
+            id=election_id,
         )
+
+        results = ElectionResult.objects.filter(
+            election=election
+        ).select_related(
+            "position",
+            "winner",
+        )
+
+        serializer = ElectionResultSerializer(
+            results,
+            many=True,
+        )
+
+        return Response({
+            "success": True,
+            "election": election.title,
+            "status": election.status,
+            "published": results.filter(
+                is_published=True
+            ).exists(),
+            "results": serializer.data,
+        })
 
 
 @extend_schema(
@@ -105,12 +139,116 @@ class DashboardView(APIView):
 )
 class PublishedResultsView(APIView):
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request):
 
-        return Response(
-            ResultService.published_results(
-                user=request.user
-            )
+        results = ElectionResult.objects.filter(
+            is_published=True
+        ).select_related(
+            "election",
+            "position",
+            "winner",
         )
+
+        serializer = ElectionResultSerializer(
+            results,
+            many=True,
+        )
+
+        return Response({
+            "success": True,
+            "count": results.count(),
+            "results": serializer.data,
+        })
+
+
+
+class CalculateElectionResultsView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def post(self, request, election_id):
+
+        election = get_object_or_404(
+            Election,
+            id=election_id,
+        )
+
+        try:
+            results = ResultService.calculate_election_results(
+                election
+            )
+
+            AuditService.log_results_calculated(
+                request.user,
+                election,
+                request,
+            )
+
+        except ValueError as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=400,
+            )
+
+        serializer = ElectionResultSerializer(
+            results,
+            many=True,
+        )
+
+        return Response(
+            {
+                "success": True,
+                "message": "Election results calculated successfully.",
+                "results": serializer.data,
+            }
+        )
+
+
+class PublishElectionResultsView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def post(self, request, election_id):
+
+        election = get_object_or_404(
+            Election,
+            id=election_id,
+        )
+
+        results = ElectionResult.objects.filter(
+            election=election
+        )
+
+        if not results.exists():
+            return Response(
+                {
+                    "success": False,
+                    "message": "Results have not been calculated."
+                },
+                status=400,
+            )
+
+        results.update(is_published=True)
+
+        AuditService.log_results_published(
+            request.user,
+            election,
+            request,
+        )
+
+        return Response({
+            "success": True,
+            "message": "Election results published successfully.",
+        })

@@ -8,6 +8,8 @@ from .views import (
     PositionCandidateListView,
     VoteHistoryView,
     VoteBlockchainVerificationView,
+    MyVotesView,
+    ElectionPositionsView,
 )
 
 urlpatterns = [
@@ -43,6 +45,16 @@ urlpatterns = [
         "history/<uuid:vote_id>/verify/",
         VoteBlockchainVerificationView.as_view(),
         name="verify_vote_blockchain",
+    ),
+
+    path(
+        "my-votes/",
+        MyVotesView.as_view(),
+    ),
+
+    path(
+        "elections/<uuid:election_id>/positions/",
+        ElectionPositionsView.as_view(),
     ),
 
 

@@ -41,6 +41,31 @@ class AuditLog(BaseModel):
             "Blockchain Verification",
         )
 
+        BLOCKCHAIN_VERIFIED = (
+        "BLOCKCHAIN_VERIFIED",
+        "Blockchain Verified",
+        )
+
+        BLOCKCHAIN_TAMPER_DETECTED = (
+            "BLOCKCHAIN_TAMPER_DETECTED",
+            "Blockchain Tamper Detected",
+        )
+
+        RESULTS_CALCULATED = (
+            "RESULTS_CALCULATED",
+            "Election Results Calculated",
+        )
+
+        RESULTS_PUBLISHED = (
+            "RESULTS_PUBLISHED",
+            "Election Results Published",
+        )
+
+        AUDIT_REPORT_GENERATED = (
+            "AUDIT_REPORT_GENERATED",
+            "Election Audit Report Generated",
+        )
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

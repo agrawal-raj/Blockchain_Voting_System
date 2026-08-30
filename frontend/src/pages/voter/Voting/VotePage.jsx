@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 
-import votingService from "../../../services/votingService";
+import VotingSecurityService from "../../../services/VotingSecurityService";
 
 import CandidateCard from "../../../components/voter/CandidateCard";
 import ConfirmModal from "../../../components/common/ConfirmModal";
@@ -46,7 +46,7 @@ export default function VotePage() {
             setVoteError("");
 
             const data =
-                await votingService.getCandidates(
+                await VotingSecurityService.getCandidates(
                     positionId
                 );
 
@@ -101,7 +101,7 @@ export default function VotePage() {
 
 
             const response =
-                await votingService.castVote(
+                await VotingSecurityService.castVote(
                     selectedCandidate.id
                 );
 

@@ -1,7 +1,7 @@
 import api from "./api";
 
 
-const votingService = {
+const VotingSecurityService = {
 
     async getAvailableElections() {
 
@@ -80,4 +80,4 @@ const votingService = {
 };
 
 
-export default votingService;
+export default VotingSecurityService;
