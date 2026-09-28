@@ -13,9 +13,14 @@ import ProtectedRoute from "./ProtectedRoute";
 import AdminRoute from "./AdminRoute";
 import VoterRoute from "./VoterRoute";
 
+import Blockchain from "../pages/admin/Blockchain";
+import AuditLogs from "../pages/admin/AuditLogs";
+
 import ElectionPage from "../pages/admin/elections/ElectionPage";
 import PositionPage from "../pages/admin/positions/PositionPage";
 import CandidatePage from "../pages/admin/candidates/CandidatePage";
+import CandidateNominationPage
+    from "../pages/admin/candidates/CandidateNominationPage";
 
 import ElectionList from "../pages/voter/Elections/ElectionList";
 import ElectionDetails from "../pages/voter/Elections/ElectionDetails";
@@ -23,6 +28,8 @@ import ElectionDetails from "../pages/voter/Elections/ElectionDetails";
 import VotePage from "../pages/voter/Voting/VotePage";
 import VoteSuccess from "../pages/voter/Voting/VoteSuccess";
 import VoteHistory from "../pages/voter/VoteHistory";
+import VoterCandidateNominationPage
+    from "../pages/voter/nominations/CandidateNominationPage";
 
 /* Admin Results */
 
@@ -37,6 +44,29 @@ import VoterResultDashboard from "../pages/voter/results/ResultsDashboard";
 import VoterElectionResult from "../pages/voter/results/ElectionResult";
 import VoterPositionResult from "../pages/voter/results/PositionResult";
 
+import RegistrationFormPage
+    from "../pages/admin/voter-management/RegistrationFormPage";
+
+import OfficialVoterDatasetPage
+    from "../pages/admin/voter-management/OfficialVoterDatasetPage";
+
+import VoterRegistrationPage
+    from "../pages/admin/voter-management/VoterRegistrationPage";
+
+import VerificationCenterPage
+    from "../pages/admin/voter-management/VerificationCenterPage";
+
+import EligibilityCenterPage
+    from "../pages/admin/voter-management/EligibilityCenterPage";
+
+import VoterStatusPage
+    from "../pages/voter/status/VoterStatusPage";
+
+import PublicVoterRegistrationPage
+    from "../pages/public/PublicVoterRegistrationPage.jsx";
+
+import VoterAccountActivationPage
+    from "../pages/public/VoterAccountActivationPage";
 
 export default function AppRoutes() {
 
@@ -66,6 +96,16 @@ export default function AppRoutes() {
             <Route
                 path="/register"
                 element={<Register />}
+            />
+
+            <Route
+                path="/register-to-vote"
+                element={<PublicVoterRegistrationPage />}
+            />
+
+            <Route
+                path="/activate-voter-account"
+                element={<VoterAccountActivationPage />}
             />
 
             <Route
@@ -129,6 +169,51 @@ export default function AppRoutes() {
                 }
             />
 
+            <Route
+                path="/admin/voter-management/registration-forms"
+                element={
+                    <AdminRoute>
+                        <RegistrationFormPage />
+                    </AdminRoute>
+                }
+            />
+
+            <Route
+                path="/admin/voter-management/datasets"
+                element={
+                    <AdminRoute>
+                        <OfficialVoterDatasetPage />
+                    </AdminRoute>
+                }
+            />
+
+            <Route
+                path="/admin/voter-management/eligibility"
+                element={
+                    <AdminRoute>
+                        <EligibilityCenterPage />
+                    </AdminRoute>
+                }
+            />
+
+            <Route
+                path="/admin/voter-management/registrations"
+                element={
+                    <AdminRoute>
+                        <VoterRegistrationPage />
+                    </AdminRoute>
+                }
+            />
+
+            <Route
+                path="/admin/voter-management/verification"
+                element={
+                    <AdminRoute>
+                        <VerificationCenterPage />
+                    </AdminRoute>
+                }
+            />
+
 
             {/* =====================================================
                 ADMIN POSITIONS
@@ -157,6 +242,40 @@ export default function AppRoutes() {
                 }
             />
 
+            <Route
+                path="/admin/candidate-nominations"
+                element={
+                    <AdminRoute>
+                        <CandidateNominationPage />
+                    </AdminRoute>
+                }
+            />
+
+            {/* =====================================================
+                ADMIN BLOCKCHAIN
+            ===================================================== */}
+
+            <Route
+                path="/admin/blockchain"
+                element={
+                    <AdminRoute>
+                        <Blockchain />
+                    </AdminRoute>
+                }
+            />
+
+            {/* =====================================================
+                ADMIN AUDIT LOGS
+            ===================================================== */}
+
+            <Route
+                path="/admin/audit"
+                element={
+                    <AdminRoute>
+                        <AuditLogs />
+                    </AdminRoute>
+                }
+            />
 
             {/* =====================================================
                 VOTER ELECTIONS
@@ -177,6 +296,15 @@ export default function AppRoutes() {
                     <ProtectedRoute roles={["VOTER"]}>
                         <ElectionDetails />
                     </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/voter/status"
+                element={
+                    <VoterRoute>
+                        <VoterStatusPage />
+                    </VoterRoute>
                 }
             />
 
@@ -211,6 +339,20 @@ export default function AppRoutes() {
                     </ProtectedRoute>
                 }
             />
+
+            {/* =====================================================
+                VOTER CANDIDATE NOMINATIONS
+            ===================================================== */}
+
+            <Route
+                path="/voter/candidate-nominations"
+                element={
+                    <VoterRoute>
+                        <VoterCandidateNominationPage />
+                    </VoterRoute>
+                }
+            />
+
 
             {/* =====================================================
                 ADMIN RESULTS

@@ -92,6 +92,10 @@ class RegistrationField(BaseModel):
         default=False,
     )
 
+    is_verification_field = models.BooleanField(
+        default=False,
+    )
+
     display_order = models.PositiveIntegerField(
         default=0,
     )
@@ -396,6 +400,33 @@ class VoterVerification(BaseModel):
             f"{self.status}"
         )
 
+class VoterAccountActivationToken(BaseModel):
+    registration = models.ForeignKey(
+        VoterRegistration,
+        on_delete=models.CASCADE,
+        related_name="activation_tokens",
+    )
+
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+        db_index=True,
+    )
+
+    expires_at = models.DateTimeField()
+
+    used_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    invalidated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    def __str__(self):
+        return f"Activation token - {self.registration_id}"
 
 class EligibilityRule(BaseModel):
 

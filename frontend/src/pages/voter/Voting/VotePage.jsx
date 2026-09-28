@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 
-import VotingSecurityService from "../../../services/VotingSecurityService";
+import VotingSecurityService from "../../../services/votingService";
 
 import CandidateCard from "../../../components/voter/CandidateCard";
 import ConfirmModal from "../../../components/common/ConfirmModal";

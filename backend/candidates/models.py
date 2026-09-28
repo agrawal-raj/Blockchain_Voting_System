@@ -82,7 +82,7 @@ class CandidateNominationForm(BaseModel):
         related_name="nomination_form",
     )
 
-    title = models.CharField(max_length=200)
+    title = models.CharField(max_length=200)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             
 
     description = models.TextField(blank=True)
 
@@ -235,4 +235,45 @@ class CandidateNomination(BaseModel):
         return (
             f"{self.voter.email} - "
             f"{self.position.title}"
+        )
+    
+
+class CandidateNominationResponse(BaseModel):
+
+    nomination = models.ForeignKey(
+        CandidateNomination,
+        on_delete=models.CASCADE,
+        related_name="responses",
+    )
+
+    field = models.ForeignKey(
+        CandidateNominationField,
+        on_delete=models.CASCADE,
+        related_name="responses",
+    )
+
+    value = models.JSONField(
+        null=True,
+        blank=True,
+    )
+
+    class Meta:
+        ordering = [
+            "field__display_order",
+        ]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "nomination",
+                    "field",
+                ],
+                name="unique_candidate_nomination_field_response",
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.nomination_id} - "
+            f"{self.field.field_key}"
         )

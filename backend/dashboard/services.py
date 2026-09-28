@@ -103,15 +103,24 @@ class AnalyticsService:
             status=ElectionEligibility.Status.ELIGIBLE,
         ).count()
 
-        votes_cast = Vote.objects.filter(
+        votes = Vote.objects.filter(
             candidate__position__election=election
-        ).count()
+        )
+
+        votes_cast = votes.count()
+
+        participating_voters = (
+            votes
+            .values("voter_id")
+            .distinct()
+            .count()
+        )
 
         turnout_percentage = 0
 
         if eligible_voters:
             turnout_percentage = round(
-                (votes_cast / eligible_voters) * 100,
+                (participating_voters / eligible_voters) * 100,
                 2,
             )
 
@@ -171,18 +180,30 @@ class AnalyticsService:
             status=ElectionEligibility.Status.ELIGIBLE,
         ).count()
 
-        votes_cast = Vote.objects.filter(
-            candidate__position__election=election
-        ).count()
+        votes = Vote.objects.filter(
+        candidate__position__election=election
+        )
 
-        remaining_voters = max(eligible_voters - votes_cast, 0)
+        votes_cast = votes.count()
+
+        participating_voters = (
+            votes
+            .values("voter_id")
+            .distinct()
+            .count()
+        )
+
+        remaining_voters = max(
+            eligible_voters - participating_voters,
+            0,
+        )
 
         turnout_percentage = 0
         not_voted_percentage = 0
 
         if eligible_voters:
             turnout_percentage = round(
-                (votes_cast / eligible_voters) * 100,
+                (participating_voters / eligible_voters) * 100,
                 2,
             )
 
@@ -396,12 +417,21 @@ class AnalyticsService:
             status=ElectionEligibility.Status.ELIGIBLE,
         ).count()
 
-        votes_cast = Vote.objects.filter(
+        votes = Vote.objects.filter(
             candidate__position__election=election
-        ).count()
+        )
+
+        votes_cast = votes.count()
+
+        participating_voters = (
+            votes
+            .values("voter_id")
+            .distinct()
+            .count()
+        )
 
         remaining_voters = max(
-            eligible_voters - votes_cast,
+            eligible_voters - participating_voters,
             0,
         )
 
@@ -409,7 +439,7 @@ class AnalyticsService:
 
         if eligible_voters:
             turnout_percentage = round(
-                (votes_cast / eligible_voters) * 100,
+                (participating_voters / eligible_voters) * 100,
                 2,
             )
 

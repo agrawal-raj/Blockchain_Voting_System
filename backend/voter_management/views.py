@@ -2,10 +2,20 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from django.utils import timezone
 from django.shortcuts import get_object_or_404
-from .models import RegistrationForm, VoterRegistration, OfficialVoterDataset
-from .serializers import ElectionEligibilitySerializer, EligibilityEvaluationResultSerializer, RegistrationFormSerializer, VoterRegistrationListSerializer, VoterRegistrationSerializer, OfficialVoterDatasetSerializer, VerificationSummarySerializer
-from .services import EligibilityEvaluationService, RegistrationFormService, VerificationManagementService, VoterRegistrationService, OfficialVoterDatasetService, DatasetProcessingService
+
+from .models import RegistrationForm, VoterRegistration, OfficialVoterDataset, EligibilityRule, ElectionEligibility
+from .serializers import( EligibilityRuleSerializer, ElectionEligibilitySerializer,
+                        EligibilityEvaluationResultSerializer, RegistrationFormSerializer,
+                            VoterRegistrationListSerializer, VoterRegistrationSerializer, 
+                            OfficialVoterDatasetSerializer, VerificationSummarySerializer,
+                            VoterAccountActivationSerializer, VoterRegistrationStatusSerializer,
+                            PublicRegistrationFormListSerializer)
+from .services import (EligibilityEvaluationService, RegistrationFormService,
+                        VerificationManagementService, VoterRegistrationService,
+                        OfficialVoterDatasetService, DatasetProcessingService, VoterAccountActivationService)
 from elections.models import Election
 
 class IsAdminUser:
@@ -148,6 +158,7 @@ class RegistrationFormDetailView(APIView):
 
         try:
             form = self.get_object(pk)
+
         except RegistrationForm.DoesNotExist:
 
             return Response(
@@ -170,17 +181,43 @@ class RegistrationFormDetailView(APIView):
             raise_exception=True
         )
 
-        fields = serializer.validated_data.pop(
-            "fields",
-            None
+        validated_data = (
+            serializer.validated_data.copy()
         )
+
+        fields = validated_data.pop(
+            "fields",
+            None,
+        )
+
+        requested_election = validated_data.pop(
+            "election",
+            None,
+        )
+
+        if (
+            requested_election is not None
+            and requested_election.id
+            != form.election_id
+        ):
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "The election cannot be changed "
+                        "after the registration form "
+                        "has been created."
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
 
             form = RegistrationFormService.update_form(
                 form=form,
                 fields=fields,
-                **serializer.validated_data,
+                **validated_data,
             )
 
         except ValueError as exc:
@@ -310,6 +347,9 @@ class ElectionRegistrationListView(APIView):
         registrations = VerificationManagementService.get_registrations(
             election=election,
             status=request.query_params.get("status"),
+            registration_status=request.query_params.get(
+                "registration_status"
+            ),
             search=request.query_params.get("search"),
         )
 
@@ -327,101 +367,243 @@ class ElectionRegistrationListView(APIView):
 
 
 class RegistrationAutoVerifyView(APIView):
+
     permission_classes = [
         IsAuthenticated,
         IsAdminUser,
     ]
 
-    def post(self, request, registration_id):
+    def post(
+        self,
+        request,
+        registration_id,
+    ):
+
         registration = get_object_or_404(
             VoterRegistration,
             id=registration_id,
         )
 
-        verification = VerificationManagementService.auto_verify_registration(
-            registration
-        )
+        try:
+
+            verification = (
+                VerificationManagementService
+                .auto_verify_registration(
+                    registration
+                )
+            )
+
+        except ValueError as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=(
+                    status
+                    .HTTP_400_BAD_REQUEST
+                ),
+            )
+
+        except Exception as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=(
+                    status
+                    .HTTP_400_BAD_REQUEST
+                ),
+            )
 
         return Response(
             {
                 "success": True,
-                "registration_id": registration.id,
-                "verification_status": verification.status,
-                "verification_method": verification.method,
-                "notes": verification.notes,
-            }
+                "registration_id": str(
+                    registration.id
+                ),
+                "verification_status": (
+                    verification.status
+                ),
+                "verification_method": (
+                    verification.method
+                ),
+                "matched_record": bool(
+                    verification.matched_record
+                ),
+                "notes": (
+                    verification.notes
+                ),
+            },
+            status=status.HTTP_200_OK,
         )
 
 
 class ElectionBulkAutoVerifyView(APIView):
+
     permission_classes = [
         IsAuthenticated,
         IsAdminUser,
     ]
 
     def post(self, request, election_id):
+
         election = get_object_or_404(
             Election,
             id=election_id,
         )
 
-        stats = VerificationManagementService.bulk_auto_verify(
-            election
-        )
+        try:
+
+            stats = (
+                VerificationManagementService
+                .bulk_auto_verify(
+                    election
+                )
+            )
+
+        except ValueError as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         return Response(
             {
                 "success": True,
                 "election": election.title,
                 **stats,
-            }
+            },
+            status=status.HTTP_200_OK,
         )
 
 
 class RegistrationApproveRejectView(APIView):
+
     permission_classes = [
         IsAuthenticated,
         IsAdminUser,
     ]
 
-    def post(self, request, registration_id):
+    def post(
+        self,
+        request,
+        registration_id,
+    ):
+
         registration = get_object_or_404(
             VoterRegistration,
             id=registration_id,
         )
 
-        action = request.data.get("action")
-        notes = request.data.get("notes", "")
+        action = request.data.get(
+            "action"
+        )
 
-        if action == "approve":
-            verification = VerificationManagementService.manual_approve(
-                registration,
-                request.user,
-                notes,
-            )
+        notes = request.data.get(
+            "notes",
+            "",
+        )
 
-        elif action == "reject":
-            verification = VerificationManagementService.manual_reject(
-                registration,
-                request.user,
-                notes,
-            )
+        try:
 
-        else:
+            if action == "approve":
+
+                verification = (
+                    VerificationManagementService
+                    .manual_approve(
+                        registration,
+                        request.user,
+                        notes,
+                    )
+                )
+
+            elif action == "reject":
+
+                verification = (
+                    VerificationManagementService
+                    .manual_reject(
+                        registration,
+                        request.user,
+                        notes,
+                    )
+                )
+
+            else:
+
+                return Response(
+                    {
+                        "success": False,
+                        "message": (
+                            "Invalid action."
+                        ),
+                    },
+                    status=(
+                        status
+                        .HTTP_400_BAD_REQUEST
+                    ),
+                )
+
+        except ValueError as exc:
+
             return Response(
                 {
                     "success": False,
-                    "message": "Invalid action.",
+                    "message": str(exc),
                 },
-                status=400,
+                status=(
+                    status
+                    .HTTP_400_BAD_REQUEST
+                ),
+            )
+
+        except Exception as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=(
+                    status
+                    .HTTP_400_BAD_REQUEST
+                ),
             )
 
         return Response(
             {
                 "success": True,
-                "verification_status": verification.status,
-                "notes": verification.notes,
-            }
+                "registration_id": str(
+                    registration.id
+                ),
+                "verification_status": (
+                    verification.status
+                ),
+                "verification_method": (
+                    verification.method
+                ),
+                "notes": (
+                    verification.notes
+                ),
+            },
+            status=status.HTTP_200_OK,
         )
 
 
@@ -559,7 +741,61 @@ class PublicRegistrationFormView(APIView):
 
         return Response(data)
 
+class PublicRegistrationFormListView(APIView):
 
+    permission_classes = []
+
+    def get(self, request):
+
+        now = timezone.now()
+
+        forms = (
+            RegistrationForm.objects
+            .filter(
+                status=RegistrationForm.Status.PUBLISHED,
+            )
+            .select_related(
+                "election",
+                "election__organization",
+            )
+            .order_by(
+                "registration_close",
+                "-created_at",
+            )
+        )
+
+        available_forms = []
+
+        for form in forms:
+
+            if (
+                form.registration_open
+                and now < form.registration_open
+            ):
+                continue
+
+            if (
+                form.registration_close
+                and now > form.registration_close
+            ):
+                continue
+
+            available_forms.append(form)
+
+        serializer = PublicRegistrationFormListSerializer(
+            available_forms,
+            many=True,
+        )
+
+        return Response(
+            {
+                "count": len(available_forms),
+                "results": serializer.data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    
 class OfficialVoterDatasetListCreateView(APIView):
 
     permission_classes = [
@@ -677,6 +913,58 @@ class OfficialVoterDatasetDetailView(APIView):
         return Response(
             serializer.data
         )
+    
+    def delete(self, request, pk):
+
+        try:
+
+            dataset = self.get_object(
+                pk
+            )
+
+        except OfficialVoterDataset.DoesNotExist:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "Official voter dataset "
+                        "not found."
+                    ),
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+
+            dataset_id = (
+                OfficialVoterDatasetService
+                .delete_dataset(
+                    dataset
+                )
+            )
+
+        except ValueError as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "success": True,
+                "message": (
+                    "Official voter dataset "
+                    "deleted successfully."
+                ),
+                "dataset_id": dataset_id,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class ProcessOfficialDatasetView(APIView):
@@ -733,56 +1021,126 @@ class ProcessOfficialDatasetView(APIView):
         )
 
 
-class RegistrationEligibilityEvaluationView(APIView):
+class RegistrationEligibilityEvaluationView(
+    APIView
+):
 
     permission_classes = [
         IsAuthenticated,
         IsAdminUser,
     ]
 
-    def post(self, request, registration_id):
+    def post(
+        self,
+        request,
+        registration_id,
+    ):
 
         registration = get_object_or_404(
             VoterRegistration,
             id=registration_id,
         )
 
-        eligibility = EligibilityEvaluationService.evaluate_registration(
-            registration
-        )
+        try:
 
-        serializer = ElectionEligibilitySerializer(
-            eligibility
+            eligibility = (
+                EligibilityEvaluationService
+                .evaluate_registration(
+                    registration
+                )
+            )
+
+        except ValueError as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = (
+            ElectionEligibilitySerializer(
+                eligibility
+            )
         )
 
         return Response(
-            serializer.data
+            serializer.data,
+            status=status.HTTP_200_OK,
         )
 
 
-class ElectionEligibilityEvaluationView(APIView):
+class ElectionEligibilityEvaluationView(
+    APIView
+):
 
     permission_classes = [
         IsAuthenticated,
         IsAdminUser,
     ]
 
-    def post(self, request, election_id):
+    def post(
+        self,
+        request,
+        election_id,
+    ):
 
         election = get_object_or_404(
             Election,
             id=election_id,
         )
 
-        result = EligibilityEvaluationService.evaluate_all(
-            election
+        try:
+
+            result = (
+                EligibilityEvaluationService
+                .evaluate_all(
+                    election
+                )
+            )
+
+        except ValueError as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = (
+            EligibilityEvaluationResultSerializer(
+                result
+            )
         )
 
-        serializer = EligibilityEvaluationResultSerializer(
-            result
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK,
         )
-
-        return Response(serializer.data)
 
 
 class EligibleVotersView(APIView):
@@ -809,3 +1167,467 @@ class EligibleVotersView(APIView):
         )
 
         return Response(serializer.data)
+
+class ElectionEligibilityResultsView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get(
+        self,
+        request,
+        election_id,
+    ):
+
+        election = get_object_or_404(
+            Election,
+            id=election_id,
+        )
+
+        results = (
+            EligibilityEvaluationService
+            .get_eligibility_results(
+                election
+            )
+        )
+
+        serializer = (
+            ElectionEligibilitySerializer(
+                results,
+                many=True,
+            )
+        )
+
+        return Response(
+            {
+                "count": results.count(),
+                "results": serializer.data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ElectionEligibilitySummaryView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get(
+        self,
+        request,
+        election_id,
+    ):
+
+        election = get_object_or_404(
+            Election,
+            id=election_id,
+        )
+
+        summary = (
+            EligibilityEvaluationService
+            .get_eligibility_summary(
+                election
+            )
+        )
+
+        return Response(
+            summary,
+            status=status.HTTP_200_OK,
+        )
+
+
+class EligibilityRuleListCreateView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get_registration_form(
+        self,
+        form_id,
+    ):
+        return get_object_or_404(
+            RegistrationForm.objects
+            .select_related("election")
+            .prefetch_related("fields"),
+            id=form_id,
+        )
+
+    def get(
+        self,
+        request,
+        form_id,
+    ):
+
+        registration_form = (
+            self.get_registration_form(
+                form_id
+            )
+        )
+
+        rules = (
+            EligibilityRule.objects
+            .filter(
+                registration_form=registration_form
+            )
+            .order_by(
+                "field_key",
+                "created_at",
+            )
+        )
+
+        serializer = EligibilityRuleSerializer(
+            rules,
+            many=True,
+            context={
+                "registration_form":
+                    registration_form,
+            },
+        )
+
+        return Response(
+            {
+                "count": rules.count(),
+                "results": serializer.data,
+            }
+        )
+
+    def post(
+        self,
+        request,
+        form_id,
+    ):
+
+        registration_form = (
+            self.get_registration_form(
+                form_id
+            )
+        )
+
+        serializer = EligibilityRuleSerializer(
+            data=request.data,
+            context={
+                "registration_form":
+                    registration_form,
+            },
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        rule = serializer.save(
+            registration_form=
+                registration_form
+        )
+
+        return Response(
+            EligibilityRuleSerializer(
+                rule,
+                context={
+                    "registration_form":
+                        registration_form,
+                },
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class EligibilityRuleDetailView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get_object(
+        self,
+        pk,
+    ):
+        return get_object_or_404(
+            EligibilityRule.objects
+            .select_related(
+                "registration_form",
+                "registration_form__election",
+            ),
+            id=pk,
+        )
+
+    def get(
+        self,
+        request,
+        pk,
+    ):
+
+        rule = self.get_object(pk)
+
+        serializer = EligibilityRuleSerializer(
+            rule,
+            context={
+                "registration_form":
+                    rule.registration_form,
+            },
+        )
+
+        return Response(
+            serializer.data
+        )
+
+    def put(
+        self,
+        request,
+        pk,
+    ):
+
+        rule = self.get_object(pk)
+
+        serializer = EligibilityRuleSerializer(
+            rule,
+            data=request.data,
+            partial=True,
+            context={
+                "registration_form":
+                    rule.registration_form,
+            },
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        rule = serializer.save()
+
+        return Response(
+            EligibilityRuleSerializer(
+                rule,
+                context={
+                    "registration_form":
+                        rule.registration_form,
+                },
+            ).data
+        )
+
+    def delete(
+        self,
+        request,
+        pk,
+    ):
+
+        rule = self.get_object(pk)
+
+        if (
+            rule.registration_form
+            .election
+            .is_result_published
+        ):
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "Eligibility rules cannot be "
+                        "deleted after election results "
+                        "are published."
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        rule.delete()
+
+        return Response(
+            status=status.HTTP_204_NO_CONTENT
+        )
+
+
+class VoterAccountActivationView(APIView):
+
+    permission_classes = []
+
+    def post(self, request):
+
+        serializer = (
+            VoterAccountActivationSerializer(
+                data=request.data
+            )
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        registration = (
+            serializer.validated_data[
+                "registration"
+            ]
+        )
+
+        responses = (
+            serializer.validated_data[
+                "responses"
+            ]
+        )
+
+        try:
+
+            user = (
+                VoterAccountActivationService
+                .activate_account(
+                    registration=registration,
+                    responses=responses,
+                    email=serializer.validated_data[
+                        "email"
+                    ],
+                    password=serializer.validated_data[
+                        "password"
+                    ],
+                )
+            )
+
+        except ValueError as exc:
+
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "success": True,
+                "message": (
+                    "Voter account activated "
+                    "successfully."
+                ),
+                "user": {
+                    "id": str(user.id),
+                    "email": user.email,
+                    "first_name": user.first_name,
+                    "last_name": user.last_name,
+                    "role": user.role,
+                },
+                "registration_id": str(
+                    registration.id
+                ),
+                "election_id": str(
+                    registration.election_id
+                ),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+class RegistrationFormUnpublishView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def post(self, request, pk):
+
+        try:
+            form = (
+                RegistrationForm.objects
+                .select_related("election")
+                .get(pk=pk)
+            )
+
+        except RegistrationForm.DoesNotExist:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Registration form not found.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            form = (
+                RegistrationFormService
+                .unpublish_form(form)
+            )
+
+        except ValueError as exc:
+            return Response(
+                {
+                    "success": False,
+                    "message": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            RegistrationFormSerializer(form).data
+        )
+
+class MyVoterStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        voter = request.user
+
+        if voter.role != voter.Role.VOTER:
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "This endpoint is available "
+                        "only to voter accounts."
+                    ),
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        registrations = (
+            VoterRegistration.objects
+            .filter(voter=voter)
+            .select_related(
+                "election",
+                "election__organization",
+                "verification",
+            )
+            .order_by(
+                "-submitted_at"
+            )
+        )
+
+        eligibility_map = {
+            str(eligibility.election_id): eligibility
+            for eligibility in (
+                ElectionEligibility.objects
+                .filter(
+                    voter=voter,
+                    election_id__in=registrations.values_list(
+                        "election_id",
+                        flat=True,
+                    ),
+                )
+                .select_related("election")
+            )
+        }
+
+        for registration in registrations:
+            registration._voter_eligibility = (
+                eligibility_map.get(
+                    str(registration.election_id)
+                )
+            )
+
+        serializer = VoterRegistrationStatusSerializer(
+            registrations,
+            many=True,
+        )
+
+        return Response(
+            {
+                "count": registrations.count(),
+                "results": serializer.data,
+            },
+            status=status.HTTP_200_OK,
+        )

@@ -13,6 +13,30 @@ export default function Sidebar() {
         { name: "Elections", path: "/admin/elections" },
         { name: "Positions", path: "/admin/positions" },
         { name: "Candidates", path: "/admin/candidates" },
+        {
+            name: "Candidate Nominations",
+            path: "/admin/candidate-nominations",
+        },
+        {
+            name: "Registration Forms",
+            path: "/admin/voter-management/registration-forms",
+        },
+        {
+            name: "Voter Datasets",
+            path: "/admin/voter-management/datasets",
+        },
+        {
+            name: "Voter Registrations",
+            path: "/admin/voter-management/registrations",
+        },
+        {
+            name: "Verification Center",
+            path: "/admin/voter-management/verification",
+        },
+        {
+            name: "Eligibility",
+            path: "/admin/voter-management/eligibility",
+        },
         { name: "Results", path: "/admin/results" },
         { name: "Blockchain", path: "/admin/blockchain" },
         { name: "Audit Logs", path: "/admin/audit" },
@@ -20,15 +44,39 @@ export default function Sidebar() {
     ];
 
     const voterMenu = [
+    {
+        name: "Dashboard",
+        path: "/voter/dashboard",
+        icon: "🏠",
+    },
+    {
+        name: "Elections",
+        path: "/voter/elections",
+        icon: "🗳️",
+    },
 
-        { name: "Dashboard", path: "/voter/dashboard" },
-        { name: "Available Elections", path: "/voter/elections" },
-        { name: "Vote", path: "/voter/vote" },
-        { name: "Results", path: "/voter/results" },
-        { name: "Profile", path: "/voter/profile" },
-        
+    {
+        name: "My Status",
+        path: "/voter/status",
+        icon: "📋",
+    },
 
-    ];
+    {
+        name: "Candidate Nominations",
+        path: "/voter/candidate-nominations",
+        icon: "📋",
+    },
+    {
+        name: "My Votes",
+        path: "/voter/vote-history",
+        icon: "📜",
+    },
+    {
+        name: "Results",
+        path: "/voter/results",
+        icon: "🏆",
+    },
+];
 
     const menu =
         user?.role === "ADMIN"

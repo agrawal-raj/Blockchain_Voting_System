@@ -8,7 +8,7 @@ import {
     useParams,
 } from "react-router-dom";
 
-import VotingSecurityService from "../../../services/VotingSecurityService";
+import VotingSecurityService from "../../../services/votingService";
 
 import Loader from "../../../components/common/LoadingSpinner";
 

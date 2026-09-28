@@ -7,6 +7,7 @@ from .views import (
     CandidateNominationFormDetailView,
     CandidateNominationFormPublishView,
     CandidateNominationFormCloseView,
+    AvailableCandidateNominationFormsView,
     PublicCandidateNominationFormView,
     CandidateNominationSubmissionView,
     MyCandidateNominationsView,
@@ -53,6 +54,11 @@ urlpatterns = [
     path(
         "nomination/forms/<uuid:pk>/close/",
         CandidateNominationFormCloseView.as_view(),
+    ),
+    path(
+        "nomination/available/",
+        AvailableCandidateNominationFormsView.as_view(),
+        name="available-candidate-nomination-forms",
     ),
     path(
         "nomination/forms/<uuid:pk>/public/",

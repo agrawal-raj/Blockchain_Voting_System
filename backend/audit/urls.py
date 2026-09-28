@@ -5,7 +5,7 @@ from .views import AuditLogListView, ElectionAuditReportView
 urlpatterns = [
 
     path(
-        "logs/",
+        "",
         AuditLogListView.as_view(),
         name="audit_logs",
     ),

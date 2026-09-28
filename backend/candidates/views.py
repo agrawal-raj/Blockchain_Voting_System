@@ -10,6 +10,10 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework import status
 
 from positions.models import Position
+from voter_management.models import (
+    VoterRegistration,
+    ElectionEligibility,
+)
 
 from .models import Candidate, CandidateNominationForm, CandidateNomination
 from .serializers import (CandidateSerializer, CandidateNominationFormSerializer, PublicCandidateNominationFormSerializer, 
@@ -565,7 +569,91 @@ class CandidateNominationFormCloseView(APIView):
             CandidateNominationFormSerializer(form).data
         )
 
+class AvailableCandidateNominationFormsView(
+    APIView
+):
 
+    permission_classes = [
+        IsAuthenticated,
+    ]
+
+    def get(self, request):
+
+        voter = request.user
+
+        verified_election_ids = (
+            VoterRegistration.objects
+            .filter(
+                voter=voter,
+                status=(
+                    VoterRegistration
+                    .Status
+                    .VERIFIED
+                ),
+            )
+            .values_list(
+                "election_id",
+                flat=True,
+            )
+        )
+
+        eligible_election_ids = (
+            ElectionEligibility.objects
+            .filter(
+                voter=voter,
+                status=(
+                    ElectionEligibility
+                    .Status
+                    .ELIGIBLE
+                ),
+            )
+            .values_list(
+                "election_id",
+                flat=True,
+            )
+        )
+
+        forms = (
+            CandidateNominationForm.objects
+            .filter(
+                status=(
+                    CandidateNominationForm
+                    .Status
+                    .PUBLISHED
+                ),
+                election_id__in=(
+                    verified_election_ids
+                ),
+            )
+            .filter(
+                election_id__in=(
+                    eligible_election_ids
+                ),
+            )
+            .select_related(
+                "election",
+                "election__organization",
+            )
+            .prefetch_related(
+                "fields",
+            )
+            .order_by(
+                "nomination_close",
+                "created_at",
+            )
+        )
+
+        serializer = (
+            PublicCandidateNominationFormSerializer(
+                forms,
+                many=True,
+            )
+        )
+
+        return Response(
+            serializer.data
+        )
+    
 class PublicCandidateNominationFormView(APIView):
 
     permission_classes = []
@@ -722,10 +810,14 @@ class AdminCandidateNominationDetailView(APIView):
     def get(self, request, pk):
 
         nomination = get_object_or_404(
-            CandidateNomination.objects.select_related(
+            CandidateNomination.objects
+            .select_related(
                 "voter",
                 "election",
                 "position",
+            )
+            .prefetch_related(
+                "responses__field",
             ),
             pk=pk,
         )

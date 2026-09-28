@@ -12,7 +12,7 @@ import {
 } from "react-toastify";
 
 import VotingSecurityService
-    from "../../services/VotingSecurityService";
+    from "../../services/votingService";
 
 import Loader
     from "../../components/common/LoadingSpinner";

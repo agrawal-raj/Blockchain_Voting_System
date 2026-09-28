@@ -1,61 +1,76 @@
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import {
+    useEffect,
+    useState,
+} from "react";
 
-import Input from "../../../components/common/Input";
-import Select from "../../../components/common/Select";
-import Button from "../../../components/common/Button";
+import {
+    useForm,
+} from "react-hook-form";
 
-import positionService from "../../../services/positionService";
+import Input
+    from "../../../components/common/Input";
+
+import Select
+    from "../../../components/common/Select";
+
+import Button
+    from "../../../components/common/Button";
+
+import positionService
+    from "../../../services/positionService";
+
 
 export default function CandidateForm({
-
     initialData = null,
-
     onSubmit,
-
     loading,
-
 }) {
 
-    const [positions, setPositions] = useState([]);
+    const [
+        positions,
+        setPositions,
+    ] = useState([]);
+
 
     const {
-
         register,
-
         handleSubmit,
-
         reset,
 
-        watch,
-
-        formState: { errors },
-
+        formState: {
+            errors,
+        },
     } = useForm({
 
         defaultValues: {
 
             first_name: "",
-
             last_name: "",
 
             gender: "MALE",
 
             designation: "",
 
-            biography: "",
+            bio: "",
 
             manifesto: "",
 
             position: "",
 
-            election_symbol: null,
+            photo: null,
 
-            profile_photo: null,
+            election_symbol: null,
 
         },
 
     });
+
+
+    /*
+     * ============================================================
+     * LOAD POSITION OPTIONS
+     * ============================================================
+     */
 
     useEffect(() => {
 
@@ -63,319 +78,470 @@ export default function CandidateForm({
 
     }, []);
 
+
+    /*
+     * ============================================================
+     * LOAD EDIT DATA
+     * ============================================================
+     */
+
     useEffect(() => {
 
         if (initialData) {
 
             reset({
 
-                ...initialData,
+                first_name:
+                    initialData.first_name || "",
+
+                last_name:
+                    initialData.last_name || "",
+
+                gender:
+                    initialData.gender || "MALE",
+
+                designation:
+                    initialData.designation || "",
+
+                bio:
+                    initialData.bio || "",
+
+                manifesto:
+                    initialData.manifesto || "",
+
+                position:
+                    initialData.position || "",
+
+                /*
+                 * File inputs cannot be pre-populated
+                 * programmatically.
+                 *
+                 * If the user does not choose a new file,
+                 * the existing backend image remains unchanged.
+                 */
+                photo: null,
 
                 election_symbol: null,
 
-                profile_photo: null,
+            });
+
+        }
+        else {
+
+            reset({
+
+                first_name: "",
+                last_name: "",
+
+                gender: "MALE",
+
+                designation: "",
+
+                bio: "",
+
+                manifesto: "",
+
+                position: "",
+
+                photo: null,
+
+                election_symbol: null,
 
             });
 
         }
 
-    }, [initialData, reset]);
+    }, [
+        initialData,
+        reset,
+    ]);
+
+
+    /*
+     * ============================================================
+     * POSITION OPTIONS
+     * ============================================================
+     */
 
     const loadPositions = async () => {
 
         try {
 
             const data =
-                await positionService.getPositionOptions();
+                await positionService
+                    .getPositionOptions();
+
+            const positionList =
+                Array.isArray(data)
+                    ? data
+                    : [];
 
             setPositions(
 
-                data.map(item => ({
+                positionList.map(
+                    (item) => ({
 
-                    value: item.id,
+                        value: item.id,
 
-                    label: item.title,
+                        label:
+                            item.election_name
+                                ? `${item.title} - ${item.election_name}`
+                                : item.title,
 
-                }))
+                    })
+                )
 
             );
 
         }
-
         catch (error) {
 
-            console.log(error);
+            console.error(
+                "Unable to load positions:",
+                error
+            );
+
+            setPositions([]);
 
         }
 
     };
 
+
+    /*
+     * ============================================================
+     * SUBMIT
+     * ============================================================
+     */
+
     const submitForm = (data) => {
 
-        const formData = new FormData();
+        const formData =
+            new FormData();
 
-        Object.keys(data).forEach(key => {
 
-            if (
+        /*
+         * Required / normal text fields
+         */
 
-                key === "profile_photo" ||
+        formData.append(
+            "first_name",
+            data.first_name || ""
+        );
 
-                key === "election_symbol"
+        formData.append(
+            "last_name",
+            data.last_name || ""
+        );
 
-            ) {
+        formData.append(
+            "gender",
+            data.gender || "OTHER"
+        );
 
-                if (data[key][0]) {
+        formData.append(
+            "designation",
+            data.designation || ""
+        );
 
-                    formData.append(
+        formData.append(
+            "bio",
+            data.bio || ""
+        );
 
-                        key,
+        formData.append(
+            "manifesto",
+            data.manifesto || ""
+        );
 
-                        data[key][0]
+        formData.append(
+            "position",
+            data.position
+        );
 
-                    );
 
-                }
+        /*
+         * Optional photo
+         */
 
-            }
+        const photo =
+            data.photo?.[0];
 
-            else {
+        if (photo) {
 
-                formData.append(
+            formData.append(
+                "photo",
+                photo
+            );
 
-                    key,
+        }
 
-                    data[key]
 
-                );
+        /*
+         * Optional election symbol
+         */
 
-            }
+        const electionSymbol =
+            data.election_symbol?.[0];
 
-        });
+        if (electionSymbol) {
 
-        onSubmit(formData);
+            formData.append(
+                "election_symbol",
+                electionSymbol
+            );
+
+        }
+
+
+        onSubmit(
+            formData
+        );
 
     };
+
+
+    /*
+     * ============================================================
+     * UI
+     * ============================================================
+     */
 
     return (
 
         <form
-
-            onSubmit={handleSubmit(submitForm)}
-
+            onSubmit={
+                handleSubmit(
+                    submitForm
+                )
+            }
             className="space-y-4"
-
         >
 
             <Input
-
                 label="First Name"
-
-                error={errors.first_name?.message}
-
+                error={
+                    errors
+                        .first_name
+                        ?.message
+                }
                 {...register(
-
                     "first_name",
-
                     {
-
                         required:
-
                             "First name is required",
-
                     }
-
                 )}
-
             />
 
-            <Input
 
+            <Input
                 label="Last Name"
-
-                error={errors.last_name?.message}
-
+                error={
+                    errors
+                        .last_name
+                        ?.message
+                }
                 {...register(
-
                     "last_name",
-
                     {
-
                         required:
-
                             "Last name is required",
-
                     }
-
                 )}
-
             />
+
 
             <Select
-
                 label="Gender"
-
-                {...register("gender")}
-
+                {...register(
+                    "gender",
+                    {
+                        required:
+                            "Gender is required",
+                    }
+                )}
                 options={[
-
                     {
-
                         value: "MALE",
-
                         label: "Male",
-
                     },
-
                     {
-
                         value: "FEMALE",
-
                         label: "Female",
-
                     },
-
                     {
-
                         value: "OTHER",
-
                         label: "Other",
-
                     },
-
                 ]}
-
             />
+
 
             <Input
-
                 label="Designation"
-
-                {...register("designation")}
-
+                {...register(
+                    "designation"
+                )}
             />
+
 
             <Select
-
                 label="Position"
-
                 options={positions}
-
-                error={errors.position?.message}
-
+                error={
+                    errors
+                        .position
+                        ?.message
+                }
                 {...register(
-
                     "position",
-
                     {
-
                         required:
-
                             "Position is required",
-
                     }
-
                 )}
-
             />
 
+
             <div>
 
-                <label className="font-medium">
-
+                <label className="
+                    block
+                    font-medium
+                    mb-1
+                ">
                     Biography
-
                 </label>
 
                 <textarea
-
                     rows="4"
-
-                    className="w-full border rounded-lg px-4 py-2"
-
-                    {...register("biography")}
-
+                    className="
+                        w-full
+                        border
+                        rounded-lg
+                        px-4
+                        py-2
+                    "
+                    {...register(
+                        "bio"
+                    )}
                 />
 
             </div>
 
+
             <div>
 
-                <label className="font-medium">
-
+                <label className="
+                    block
+                    font-medium
+                    mb-1
+                ">
                     Manifesto
-
                 </label>
 
                 <textarea
-
                     rows="4"
-
-                    className="w-full border rounded-lg px-4 py-2"
-
-                    {...register("manifesto")}
-
+                    className="
+                        w-full
+                        border
+                        rounded-lg
+                        px-4
+                        py-2
+                    "
+                    {...register(
+                        "manifesto"
+                    )}
                 />
 
             </div>
 
+
             <div>
 
-                <label className="font-medium">
-
+                <label className="
+                    block
+                    font-medium
+                    mb-1
+                ">
                     Profile Photo
-
                 </label>
 
                 <input
-
                     type="file"
-
                     accept="image/*"
-
-                    {...register("profile_photo")}
-
+                    {...register(
+                        "photo"
+                    )}
                 />
 
+                {
+                    initialData?.photo && (
+
+                        <p className="
+                            text-xs
+                            text-gray-500
+                            mt-1
+                        ">
+                            Leave empty to keep
+                            the existing photo.
+                        </p>
+
+                    )
+                }
+
             </div>
+
 
             <div>
 
-                <label className="font-medium">
-
+                <label className="
+                    block
+                    font-medium
+                    mb-1
+                ">
                     Election Symbol
-
                 </label>
 
                 <input
-
                     type="file"
-
                     accept="image/*"
-
-                    {...register("election_symbol")}
-
+                    {...register(
+                        "election_symbol"
+                    )}
                 />
 
+                {
+                    initialData
+                        ?.election_symbol
+                    && (
+
+                        <p className="
+                            text-xs
+                            text-gray-500
+                            mt-1
+                        ">
+                            Leave empty to keep
+                            the existing symbol.
+                        </p>
+
+                    )
+                }
+
             </div>
+
 
             <Button
-
                 type="submit"
-
                 disabled={loading}
-
                 className="w-full"
-
             >
 
                 {
-
                     loading
-
                         ? "Saving..."
-
                         : "Save Candidate"
-
                 }
 
             </Button>

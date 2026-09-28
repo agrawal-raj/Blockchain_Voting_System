@@ -6,6 +6,7 @@ from .models import (
     CandidateNominationForm,
     CandidateNominationField,
     CandidateNomination,
+    CandidateNominationResponse
 )
 from django.utils import timezone
 from voter_management.models import (
@@ -92,6 +93,31 @@ class CandidateNominationFormService:
         form.save(update_fields=["status"])
 
         return form
+
+    @staticmethod
+    @transaction.atomic
+    def close_form(form):
+
+        if (
+            form.status
+            != CandidateNominationForm.Status.PUBLISHED
+        ):
+            raise ValueError(
+                "Only published nomination forms can be closed."
+            )
+
+        form.status = (
+            CandidateNominationForm.Status.CLOSED
+        )
+
+        form.save(
+            update_fields=[
+                "status",
+                "updated_at",
+            ]
+        )
+
+        return form
     
 
 class CandidateNominationService:
@@ -163,15 +189,72 @@ class CandidateNominationService:
             )
 
         nomination = CandidateNomination.objects.create(
-            election=nomination_form.election,
-            position=position,
-            voter=voter,
-            voter_registration=registration,
+        election=nomination_form.election,
+        position=position,
+        voter=voter,
+        voter_registration=registration,
+    )
+
+        configured_fields = {
+            field.field_key: field
+            for field in nomination_form.fields.all()
+        }
+
+        # Reject unknown fields.
+        unknown_fields = (
+            set(responses.keys())
+            - set(configured_fields.keys())
         )
 
-        # Store responses (temporary JSON attribute for now).
-        nomination.responses = responses
-        nomination.save()
+        if unknown_fields:
+            raise ValueError(
+                "Unknown nomination fields: "
+                + ", ".join(
+                    sorted(unknown_fields)
+                )
+            )
+
+        # Validate required fields.
+        missing_fields = []
+
+        for field_key, field in configured_fields.items():
+
+            if not field.is_required:
+                continue
+
+            value = responses.get(field_key)
+
+            if (
+                value is None
+                or (
+                    isinstance(value, str)
+                    and not value.strip()
+                )
+            ):
+                missing_fields.append(
+                    field_key
+                )
+
+        if missing_fields:
+            raise ValueError(
+                "Missing required nomination fields: "
+                + ", ".join(
+                    sorted(missing_fields)
+                )
+            )
+
+        # Persist responses.
+        for field_key, value in responses.items():
+
+            field = configured_fields[
+                field_key
+            ]
+
+            CandidateNominationResponse.objects.create(
+                nomination=nomination,
+                field=field,
+                value=value,
+            )
 
         return nomination
 
@@ -179,21 +262,35 @@ class CandidateApprovalService:
 
     @staticmethod
     @transaction.atomic
-    def approve_nomination(nomination, admin_user):
+    def approve_nomination(
+        nomination,
+        admin_user,
+    ):
 
-        # 1. Only pending nominations can be approved.
-        if nomination.status != CandidateNomination.Status.PENDING:
+        # Only pending nominations can be approved.
+        if (
+            nomination.status
+            != CandidateNomination.Status.PENDING
+        ):
             raise ValueError(
                 "Only pending nominations can be approved."
             )
 
-        # 2. Prevent creating duplicate candidate.
-        if nomination.created_candidate is not None:
+        # Election becomes read-only after
+        # results are published.
+        if nomination.election.is_result_published:
             raise ValueError(
-                "Candidate has already been created for this nomination."
+                "Candidate nominations cannot be approved "
+                "after election results are published."
             )
 
-        # 3. Create Candidate using YOUR Candidate model.
+        # Prevent duplicate candidate creation.
+        if nomination.created_candidate is not None:
+            raise ValueError(
+                "Candidate has already been created "
+                "for this nomination."
+            )
+
         candidate = Candidate.objects.create(
             position=nomination.position,
 
@@ -212,8 +309,10 @@ class CandidateApprovalService:
             total_votes=0,
         )
 
-        # 4. Update nomination.
-        nomination.status = CandidateNomination.Status.APPROVED
+        nomination.status = (
+            CandidateNomination.Status.APPROVED
+        )
+
         nomination.approved_by = admin_user
         nomination.approved_at = timezone.now()
         nomination.created_candidate = candidate
@@ -237,12 +336,33 @@ class CandidateApprovalService:
         reason,
     ):
 
-        if nomination.status != CandidateNomination.Status.PENDING:
+        if (
+            nomination.status
+            != CandidateNomination.Status.PENDING
+        ):
             raise ValueError(
                 "Only pending nominations can be rejected."
             )
 
-        nomination.status = CandidateNomination.Status.REJECTED
+        if nomination.election.is_result_published:
+            raise ValueError(
+                "Candidate nominations cannot be rejected "
+                "after election results are published."
+            )
+
+        reason = str(
+            reason or ""
+        ).strip()
+
+        if not reason:
+            raise ValueError(
+                "A rejection reason is required."
+            )
+
+        nomination.status = (
+            CandidateNomination.Status.REJECTED
+        )
+
         nomination.approved_by = admin_user
         nomination.approved_at = timezone.now()
         nomination.rejection_reason = reason

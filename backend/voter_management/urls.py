@@ -8,8 +8,10 @@ from .views import (
     RegistrationFormDetailView,
     RegistrationFormPublishView,
     RegistrationFormCloseView,
+    RegistrationFormUnpublishView,
     VoterRegistrationCreateView,
     PublicRegistrationFormView,
+    PublicRegistrationFormListView,
     OfficialVoterDatasetListCreateView,
     OfficialVoterDatasetDetailView,
     ProcessOfficialDatasetView,
@@ -18,6 +20,12 @@ from .views import (
     ElectionBulkAutoVerifyView,
     RegistrationApproveRejectView,
     VerificationSummaryView,
+    EligibilityRuleListCreateView,
+    EligibilityRuleDetailView,
+    VoterAccountActivationView,
+    ElectionEligibilityResultsView,
+    ElectionEligibilitySummaryView,
+    MyVoterStatusView,  
 )
 
 
@@ -51,6 +59,19 @@ urlpatterns = [
         VoterRegistrationCreateView.as_view(),
         name="voter_registration_create",
     ),
+
+    path(
+        "registrations/activate-account/",
+        VoterAccountActivationView.as_view(),
+        name="voter-account-activation",
+    ),
+
+    path(
+        "my-status/",
+        MyVoterStatusView.as_view(),
+        name="my-voter-status",
+    ),
+
     path(
         "public/forms/<uuid:pk>/",
         PublicRegistrationFormView.as_view(),
@@ -58,9 +79,27 @@ urlpatterns = [
     ),
 
     path(
-    "datasets/",
-    OfficialVoterDatasetListCreateView.as_view(),
-    name="official_voter_dataset_list_create",
+        "public/forms/",
+        PublicRegistrationFormListView.as_view(),
+        name="public-registration-form-list",
+    ),
+
+    path(
+        "public/forms/<uuid:pk>/",
+        PublicRegistrationFormView.as_view(),
+        name="public-registration-form",
+    ),
+
+    path(
+        "forms/<uuid:pk>/unpublish/",
+        RegistrationFormUnpublishView.as_view(),
+        name="registration_form_unpublish",
+    ),
+
+    path(
+        "datasets/",
+        OfficialVoterDatasetListCreateView.as_view(),
+        name="official_voter_dataset_list_create",
     ),
 
     path(
@@ -68,11 +107,13 @@ urlpatterns = [
         OfficialVoterDatasetDetailView.as_view(),
         name="official_voter_dataset_detail",
     ),
+
     path(
         "datasets/<uuid:pk>/process/",
         ProcessOfficialDatasetView.as_view(),
         name="process_official_dataset",
     ),
+    
 ]
 
 urlpatterns += [
@@ -124,6 +165,32 @@ urlpatterns += [
     path(
         "elections/<uuid:election_id>/eligible-voters/",
         EligibleVotersView.as_view(),
+    ),
+    path(
+        "elections/<uuid:election_id>/eligibilities/",
+        ElectionEligibilityResultsView.as_view(),
+        name="election-eligibility-results",
+    ),
+
+    path(
+        "elections/<uuid:election_id>/eligibility-summary/",
+        ElectionEligibilitySummaryView.as_view(),
+        name="election-eligibility-summary",
+    ),
+]
+
+urlpatterns += [
+
+    path(
+        "forms/<uuid:form_id>/eligibility-rules/",
+        EligibilityRuleListCreateView.as_view(),
+        name="eligibility-rule-list-create",
+    ),
+
+    path(
+        "eligibility-rules/<uuid:pk>/",
+        EligibilityRuleDetailView.as_view(),
+        name="eligibility-rule-detail",
     ),
 
 ]

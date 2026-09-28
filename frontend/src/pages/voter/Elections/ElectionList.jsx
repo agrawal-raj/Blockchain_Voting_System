@@ -5,7 +5,7 @@ import {
 
 import { useNavigate } from "react-router-dom";
 
-import VotingSecurityService from "../../../services/VotingSecurityService";
+import VotingSecurityService from "../../../services/votingService";
 
 import ElectionCard from "../../../components/voter/ElectionCard";
 
