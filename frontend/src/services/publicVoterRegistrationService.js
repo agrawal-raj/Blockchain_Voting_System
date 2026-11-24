@@ -36,9 +36,31 @@ const publicVoterRegistrationService = {
     },
 
 
+    async validateActivationToken(token) {
+        const response = await api.post(
+            "/voter-management/registrations/activation/validate/",
+            {
+                token,
+            }
+        );
+
+        return response.data;
+    },
+
+
     async activateAccount(data) {
         const response = await api.post(
             "/voter-management/registrations/activate-account/",
+            data
+        );
+
+        return response.data;
+    },
+
+
+    async resendActivationLink(data) {
+        const response = await api.post(
+            "/voter-management/registrations/activation/resend/",
             data
         );
 

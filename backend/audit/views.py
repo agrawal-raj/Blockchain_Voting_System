@@ -58,8 +58,7 @@ class AuditLogListView(generics.ListAPIView):
 class ElectionAuditReportView(APIView):
 
     permission_classes = [
-        IsAuthenticated,
-        IsAdminUser,
+        IsAdminOnly
     ]
 
     def get(self, request, election_id):

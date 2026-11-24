@@ -124,43 +124,35 @@ export default function PositionResult() {
             </div>
 
 
-            {
-                result.winner && (
-
-                    <div className="bg-green-50 border border-green-300 rounded-xl p-6 mb-8">
-
-                        <h2 className="text-2xl font-bold text-green-700">
-
-                            🏆 Winner
-
-                        </h2>
-
-                        <div className="mt-4">
-
-                            <h3 className="text-3xl font-bold">
-
-                                {result.winner.candidate}
-
-                            </h3>
-
-                            <p className="text-lg mt-2">
-
-                                Votes : {result.winner.votes}
-
-                            </p>
-
-                            <p className="text-lg">
-
-                                Percentage : {result.winner.percentage}%
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                )
-            }
+            {result.is_tie ? (
+                <div className="bg-yellow-50 border border-yellow-300 rounded-xl p-6 mb-8">
+                    <h2 className="text-2xl font-bold text-yellow-700">
+                        Tie
+                    </h2>
+                    <p className="mt-2">
+                        Two or more candidates received the same highest number of votes.
+                    </p>
+                </div>
+            ) : result.winner ? (
+                <div className="bg-green-50 border border-green-300 rounded-xl p-6 mb-8">
+                    <h2 className="text-2xl font-bold text-green-700">
+                        🏆 Winner
+                    </h2>
+                    <h3 className="text-3xl font-bold mt-4">
+                        {result.winner.candidate}
+                    </h3>
+                    <p className="text-lg mt-2">
+                        Votes: {result.winner.votes}
+                    </p>
+                    <p className="text-lg">
+                        Percentage: {result.winner.percentage}%
+                    </p>
+                </div>
+            ) : (
+                <div className="bg-gray-50 border rounded-xl p-6 mb-8">
+                    No votes have been recorded for this position.
+                </div>
+            )}
 
             <div className="bg-white rounded-xl shadow">
 
@@ -177,7 +169,7 @@ export default function PositionResult() {
                 <div className="p-6 space-y-6">
 
                     {
-                        result.candidates.map((candidate, index) => (
+                        (result.candidates || []).map((candidate, index) => (
 
                             <div
                                 key={candidate.id}
@@ -245,7 +237,7 @@ export default function PositionResult() {
 
                         labels={
 
-                            result.candidates.map(
+                            (result.candidates || []).map(
 
                                 (c) => c.candidate
 
@@ -255,7 +247,7 @@ export default function PositionResult() {
 
                         values={
 
-                            result.candidates.map(
+                            (result.candidates || []).map(
 
                                 (c) => c.votes
 
@@ -273,7 +265,7 @@ export default function PositionResult() {
 
                         labels={
 
-                            result.candidates.map(
+                            (result.candidates || []).map(
 
                                 (c) => c.candidate
 
@@ -283,7 +275,7 @@ export default function PositionResult() {
 
                         values={
 
-                            result.candidates.map(
+                            (result.candidates || []).map(
 
                                 (c) => c.votes
 
@@ -348,7 +340,7 @@ export default function PositionResult() {
 
                             {
 
-                                result.candidates.map((candidate, index) => (
+                                (result.candidates || []).map((candidate, index) => (
 
                                     <tr
                                         key={candidate.id}

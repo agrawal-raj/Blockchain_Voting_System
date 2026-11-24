@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
+from django.db.models.deletion import ProtectedError
 
 from rest_framework import generics
 from rest_framework.views import APIView
@@ -15,12 +16,16 @@ from voter_management.models import (
     ElectionEligibility,
 )
 
-from .models import Candidate, CandidateNominationForm, CandidateNomination
+from .models import Candidate, CandidateNominationForm, CandidateNomination, CandidateEligibilityRule, CandidateEligibility
 from .serializers import (CandidateSerializer, CandidateNominationFormSerializer, PublicCandidateNominationFormSerializer, 
                         CandidateNominationSubmissionSerializer, CandidateNominationSerializer,
                         AdminCandidateNominationSerializer, CandidateNominationDetailSerializer,
-                        CandidateNominationDecisionSerializer, CandidateManagementSerializer, CandidateStatisticsSerializer )
+                        CandidateNominationDecisionSerializer, CandidateManagementSerializer, CandidateStatisticsSerializer,
+                        CandidateEligibilityRuleSerializer,CandidateEligibilitySerializer,CandidateEligibilityRegistrationFieldSerializer)
 from .services import CandidateNominationFormService, CandidateNominationService, CandidateApprovalService
+from voter_management.services import (
+    CandidateEligibilityEvaluationService,
+)
 from .permissions import IsAdminUser
 
 from audit.services import AuditService
@@ -41,78 +46,6 @@ from rest_framework.parsers import (
     FormParser,
 )
 
-
-def rebuild_blockchain():
-    """
-    Rebuild the remaining blockchain after a
-    candidate is deleted.
-
-    Deleting a candidate may delete:
-
-        Candidate
-            ↓
-        Votes
-            ↓
-        Blockchain blocks
-
-    The remaining chain must therefore be
-    recalculated.
-    """
-
-    from blockchain.models import BlockchainBlock
-    from blockchain.services import BlockchainService
-
-    blocks = list(
-        BlockchainBlock.objects
-        .select_related("vote")
-        .order_by("block_number")
-    )
-
-    previous_hash = "0" * 64
-
-    for index, block in enumerate(
-        blocks,
-        start=1,
-    ):
-
-        merkle_root = (
-            BlockchainService.generate_merkle_root(
-                block.vote
-            )
-        )
-
-        nonce = block.nonce
-
-        block_data = (
-            f"{index}"
-            f"{previous_hash}"
-            f"{merkle_root}"
-            f"{block.vote.id}"
-            f"{block.vote.voted_at.isoformat()}"
-            f"{nonce}"
-        )
-
-        current_hash = (
-            BlockchainService.generate_hash(
-                block_data
-            )
-        )
-
-        block.block_number = index
-        block.previous_hash = previous_hash
-        block.merkle_root = merkle_root
-        block.current_hash = current_hash
-
-        block.save(
-            update_fields=[
-                "block_number",
-                "previous_hash",
-                "merkle_root",
-                "current_hash",
-            ]
-        )
-
-        previous_hash = current_hash
 
 
 @extend_schema_view(
@@ -333,32 +266,40 @@ class CandidateDetailView(
         )
 
     def perform_destroy(self, instance):
+        from voting.models import Vote
+        from rest_framework.exceptions import PermissionDenied
 
         candidate_name = (
             f"{instance.first_name} "
             f"{instance.last_name}"
         )
-
         candidate_id = str(instance.id)
 
-        with transaction.atomic():
-
-            instance.delete()
-
-            rebuild_blockchain()
-
-            AuditService.log(
-                user=self.request.user,
-                action=AuditLog.Action.DELETE,
-                module="Candidate",
-                description=(
-                    f"Candidate '{candidate_name}' "
-                    f"deleted and related data removed."
-                ),
-                request=self.request,
-                object_id=candidate_id,
+        if Vote.objects.filter(candidate=instance).exists():
+            raise PermissionDenied(
+                "This candidate cannot be deleted because votes "
+                "have already been recorded."
             )
 
+        try:
+            with transaction.atomic():
+                instance.delete()
+
+                AuditService.log(
+                    user=self.request.user,
+                    action=AuditLog.Action.DELETE,
+                    module="Candidate",
+                    description=(
+                        f"Candidate '{candidate_name}' deleted."
+                    ),
+                    request=self.request,
+                    object_id=candidate_id,
+                )
+        except ProtectedError:
+            raise PermissionDenied(
+                "This candidate cannot be deleted because "
+                "protected related records exist."
+            )
 
 class IsAdminUser:
 
@@ -930,7 +871,8 @@ class CandidateNominationRejectView(APIView):
             nomination = CandidateApprovalService.reject_nomination(
                 nomination=nomination,
                 admin_user=request.user,
-                reason=serializer.validated_data.get("reason", ""),
+                # reason=serializer.validated_data.get("reason", ""),
+                reason=serializer.validated_data["rejection_reason"],
             )
 
         except ValueError as exc:
@@ -1114,3 +1056,430 @@ class CandidateStatisticsView(APIView):
         serializer = CandidateStatisticsSerializer(data)
 
         return Response(serializer.data)
+
+
+
+# ============================================================
+# Candidate Eligibility
+# ============================================================
+
+
+class CandidateEligibilityRuleListCreateView(
+    APIView
+):
+    """
+    List or create candidate eligibility rules
+    for a specific position.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get_position(self, position_id):
+        return get_object_or_404(
+            Position.objects.select_related(
+                "election",
+            ),
+            pk=position_id,
+        )
+
+    def get(self, request, position_id):
+
+        position = self.get_position(
+            position_id
+        )
+
+        rules = (
+            CandidateEligibilityRule.objects
+            .filter(position=position)
+            .select_related(
+                "position",
+                "registration_field",
+            )
+            .order_by("id")
+        )
+
+        serializer = CandidateEligibilityRuleSerializer(
+            rules,
+            many=True,
+        )
+
+        return Response(
+            serializer.data
+        )
+
+    def post(self, request, position_id):
+
+        position = self.get_position(
+            position_id
+        )
+
+        if position.election.is_result_published:
+            raise PermissionDenied(
+                "Cannot modify candidate eligibility "
+                "rules for a published election."
+            )
+
+        serializer = CandidateEligibilityRuleSerializer(
+            data=request.data,
+            context={
+                "request": request,
+                "position": position,
+            },
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        rule = serializer.save(
+            position=position
+        )
+
+        AuditService.log(
+            user=request.user,
+            action=AuditLog.Action.CREATE,
+            module="Candidate Eligibility",
+            description=(
+                f"Candidate eligibility rule created "
+                f"for position "
+                f"'{position.title}'."
+            ),
+            request=request,
+            object_id=str(rule.id),
+        )
+
+        return Response(
+            CandidateEligibilityRuleSerializer(
+                rule
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CandidateEligibilityRuleDetailView(
+    APIView
+):
+    """
+    Retrieve, update, or delete a candidate
+    eligibility rule.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get_object(self, rule_id):
+
+        return get_object_or_404(
+            CandidateEligibilityRule.objects
+            .select_related(
+                "position",
+                "position__election",
+                "registration_field",
+            ),
+            pk=rule_id,
+        )
+
+    def get(self, request, rule_id):
+
+        rule = self.get_object(
+            rule_id
+        )
+
+        serializer = CandidateEligibilityRuleSerializer(
+            rule
+        )
+
+        return Response(
+            serializer.data
+        )
+
+    def put(self, request, rule_id):
+
+        rule = self.get_object(
+            rule_id
+        )
+
+        if rule.position.election.is_result_published:
+            raise PermissionDenied(
+                "Cannot modify candidate eligibility "
+                "rules for a published election."
+            )
+
+        serializer = CandidateEligibilityRuleSerializer(
+            rule,
+            data=request.data,
+            partial=True,
+            context={
+                "request": request,
+                "position": rule.position,
+            },
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        rule = serializer.save()
+
+        AuditService.log(
+            user=request.user,
+            action=AuditLog.Action.UPDATE,
+            module="Candidate Eligibility",
+            description=(
+                f"Candidate eligibility rule "
+                f"'{rule.id}' updated."
+            ),
+            request=request,
+            object_id=str(rule.id),
+        )
+
+        return Response(
+            CandidateEligibilityRuleSerializer(
+                rule
+            ).data
+        )
+
+    def delete(self, request, rule_id):
+
+        rule = self.get_object(
+            rule_id
+        )
+
+        if rule.position.election.is_result_published:
+            raise PermissionDenied(
+                "Cannot modify candidate eligibility "
+                "rules for a published election."
+            )
+
+        rule_id_value = str(rule.id)
+
+        position_title = (
+            rule.position.title
+        )
+
+        rule.delete()
+
+        AuditService.log(
+            user=request.user,
+            action=AuditLog.Action.DELETE,
+            module="Candidate Eligibility",
+            description=(
+                f"Candidate eligibility rule "
+                f"'{rule_id_value}' deleted from "
+                f"position '{position_title}'."
+            ),
+            request=request,
+            object_id=rule_id_value,
+        )
+
+        return Response(
+            {
+                "success": True,
+                "message": (
+                    "Candidate eligibility rule "
+                    "deleted successfully."
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+# class CandidateEligibilityRegistrationFieldsView(
+#     APIView
+# ):
+#     """
+#     Return registration fields belonging to the
+#     position's election.
+
+#     These are the fields administrators may use
+#     when configuring candidate eligibility rules.
+#     """
+
+#     permission_classes = [
+#         IsAuthenticated,
+#         IsAdminUser,
+#     ]
+
+#     def get(self, request, position_id):
+
+#         position = get_object_or_404(
+#             Position.objects.select_related(
+#                 "election",
+#             ),
+#             pk=position_id,
+#         )
+
+#         registration_form = (
+#             position.election.registration_forms
+#             .first()
+#         )
+
+#         if not registration_form:
+#             return Response([])
+
+#         fields = (
+#             registration_form.fields
+#             .all()
+#             .order_by("display_order", "id")
+#         )
+
+#         serializer = (
+#             CandidateEligibilityRegistrationFieldSerializer(
+#                 fields,
+#                 many=True,
+#             )
+#         )
+
+#         return Response(
+#             serializer.data
+#         )
+
+
+class CandidateEligibilityEvaluateView(
+    APIView
+):
+    """
+    Evaluate candidate eligibility for every
+    verified voter for a position.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def post(self, request, position_id):
+
+        position = get_object_or_404(
+            Position.objects.select_related(
+                "election",
+            ),
+            pk=position_id,
+        )
+
+        if position.election.is_result_published:
+            raise PermissionDenied(
+                "Cannot evaluate candidate eligibility "
+                "for a published election."
+            )
+
+        stats = (
+            CandidateEligibilityEvaluationService
+            .evaluate_all(position)
+        )
+
+        return Response(
+            {
+                "success": True,
+                "message": (
+                    "Candidate eligibility evaluation "
+                    "completed."
+                ),
+                "position_id": str(
+                    position.id
+                ),
+                "position_title": position.title,
+                "statistics": stats,
+            }
+        )
+
+
+class CandidateEligibilityListView(
+    APIView
+):
+    """
+    Return evaluated candidate eligibility records
+    for a position.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get(self, request, position_id):
+
+        position = get_object_or_404(
+            Position.objects.select_related(
+                "election",
+            ),
+            pk=position_id,
+        )
+
+        eligibility = (
+            CandidateEligibility.objects
+            .filter(position=position)
+            .select_related(
+                "position",
+                "voter",
+            )
+            .order_by(
+                "status",
+                "voter__email",
+            )
+        )
+
+        serializer = CandidateEligibilitySerializer(
+            eligibility,
+            many=True,
+        )
+
+        return Response(
+            {
+                "position_id": str(
+                    position.id
+                ),
+                "position_title": position.title,
+                "count": eligibility.count(),
+                "results": serializer.data,
+            }
+        )
+
+
+class CandidateEligibleVotersView(
+    APIView
+):
+    """
+    Return only voters who are eligible to
+    become candidates for a position.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
+
+    def get(self, request, position_id):
+
+        position = get_object_or_404(
+            Position.objects.select_related(
+                "election",
+            ),
+            pk=position_id,
+        )
+
+        eligibility = (
+            CandidateEligibilityEvaluationService
+            .get_eligible_voters(position)
+        )
+
+        serializer = CandidateEligibilitySerializer(
+            eligibility,
+            many=True,
+        )
+
+        return Response(
+            {
+                "position_id": str(
+                    position.id
+                ),
+                "position_title": position.title,
+                "count": eligibility.count(),
+                "results": serializer.data,
+            }
+        )

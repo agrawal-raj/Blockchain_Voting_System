@@ -507,7 +507,7 @@ export default function ElectionDetails() {
                                             }
 
                                             navigate(
-                                                `/voter/vote/${positionId}`
+                                                `/voter/vote/${id}/${positionId}`
                                             );
 
                                         }}

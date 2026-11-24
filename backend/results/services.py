@@ -43,68 +43,63 @@ class ResultService:
 
     @staticmethod
     def position_result(position_id, user=None):
-
         position = Position.objects.get(id=position_id)
 
-        ResultService.ensure_results_access(
-            user,
-            position.election,
-        )
+        ResultService.ensure_results_access(user, position.election)
+
         AuditService.log(
             user=user,
             action=AuditLog.Action.VIEW,
             module="Results",
-            description=(
-                f"Viewed results for position "
-                f"'{position.title}'."
-            ),
+            description=f"Viewed results for position '{position.title}'.",
             object_id=str(position.id),
         )
-        candidates = []
 
+        candidates = []
         total_votes = Vote.objects.filter(
-            
             candidate__position=position
         ).count()
 
-        for candidate in Candidate.objects.filter(
-            position=position
-        ):
+        for candidate in Candidate.objects.filter(position=position):
+            votes = Vote.objects.filter(candidate=candidate).count()
 
-            votes = Vote.objects.filter(
-                candidate=candidate
-            ).count()
-
-            percentage = 0
-
-            if total_votes:
-                percentage = round(
-                    (votes / total_votes) * 100,
-                    2,
-                )
-
-            candidates.append(
-                {
-                    "id": str(candidate.id),
-                    "candidate": f"{candidate.first_name} {candidate.last_name}",
-                    "votes": votes,
-                    "percentage": percentage,
-                }
+            percentage = (
+                round((votes / total_votes) * 100, 2)
+                if total_votes else 0
             )
 
-        candidates.sort(
-            key=lambda x: x["votes"],
-            reverse=True,
+            candidates.append({
+                "id": str(candidate.id),
+                "candidate": f"{candidate.first_name} {candidate.last_name}",
+                "votes": votes,
+                "percentage": percentage,
+            })
+
+        candidates.sort(key=lambda item: item["votes"], reverse=True)
+
+        # A tie exists only when at least two candidates share
+        # the highest positive vote count.
+        is_tie = (
+            total_votes > 0
+            and len(candidates) > 1
+            and candidates[0]["votes"] == candidates[1]["votes"]
+        )
+
+        winner = (
+            candidates[0]
+            if candidates and not is_tie and candidates[0]["votes"] > 0
+            else None
         )
 
         return {
             "position_id": str(position.id),
             "position": position.title,
             "total_votes": total_votes,
-            "winner": candidates[0] if candidates else None,
+            "winner": winner,
+            "is_tie": is_tie,
             "candidates": candidates,
         }
-    
+        
     @staticmethod
     def election_result(election_id, user=None):
 
@@ -433,12 +428,15 @@ class ResultService:
                 continue
 
             winner_info = vote_summary.first()
-
-            winner = Candidate.objects.get(
-                id=winner_info["candidate"]
-            )
-
             winner_votes = winner_info["total"]
+
+            top_candidate_count = vote_summary.filter(
+                total=winner_votes
+            ).count()
+
+            is_tie = top_candidate_count > 1
+
+            winner = None
 
             total_votes = Vote.objects.filter(
                 candidate__position__election=election,
@@ -459,14 +457,21 @@ class ResultService:
                     * Decimal("100")
                     / Decimal(verified_voters)
                 )
+                
+            if not is_tie:
+                winner = Candidate.objects.get(
+                    id=winner_info["candidate"]
+                )
+                winner.total_votes = winner_votes
+                winner.save(update_fields=["total_votes"])
 
-            winner.total_votes = winner_votes
-            winner.save(update_fields=["total_votes"])
+
 
             result = ElectionResult.objects.create(
                 election=election,
                 position=position,
                 winner=winner,
+                is_tie=is_tie,
                 total_votes_cast=total_votes,
                 winner_votes=winner_votes,
                 winner_percentage=round(
@@ -483,8 +488,6 @@ class ResultService:
 
         return created_results
 
-
-class ResultService:
 
     @staticmethod
     def position_candidate_ranking(position):

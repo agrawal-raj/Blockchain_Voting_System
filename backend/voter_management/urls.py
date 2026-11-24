@@ -23,6 +23,8 @@ from .views import (
     EligibilityRuleListCreateView,
     EligibilityRuleDetailView,
     VoterAccountActivationView,
+    VoterActivationTokenValidationView,
+    VoterActivationResendView,
     ElectionEligibilityResultsView,
     ElectionEligibilitySummaryView,
     MyVoterStatusView,  
@@ -65,6 +67,17 @@ urlpatterns = [
         VoterAccountActivationView.as_view(),
         name="voter-account-activation",
     ),
+    path(
+        "registrations/activation/validate/",
+        VoterActivationTokenValidationView.as_view(),
+        name="voter-activation-token-validate",
+    ),
+
+    path(
+        "registrations/activation/resend/",
+        VoterActivationResendView.as_view(),
+        name="voter-activation-resend",
+    ),
 
     path(
         "my-status/",
@@ -84,11 +97,11 @@ urlpatterns = [
         name="public-registration-form-list",
     ),
 
-    path(
-        "public/forms/<uuid:pk>/",
-        PublicRegistrationFormView.as_view(),
-        name="public-registration-form",
-    ),
+    # path(
+    #     "public/forms/<uuid:pk>/",
+    #     PublicRegistrationFormView.as_view(),
+    #     name="public-registration-form",
+    # ),
 
     path(
         "forms/<uuid:pk>/unpublish/",

@@ -1,5 +1,6 @@
 from django.db import transaction
 from django.utils import timezone
+from django.db.models import F
 
 from .models import Vote
 from elections.models import Election
@@ -12,33 +13,22 @@ from audit.services import AuditService
 from blockchain.services import BlockchainService
 
 
-
-
-    
 class VotingSecurityService:
 
     @staticmethod
     def validate_vote(voter, election, position, candidate):
 
-        # 1. Election active
         if election.status != Election.Status.ACTIVE:
-            raise ValueError(
-                "Voting is currently closed."
-            )
+            raise ValueError("Voting is currently closed.")
 
         now = timezone.now()
 
         if now < election.start_date:
-            raise ValueError(
-                "Voting has not started yet."
-            )
+            raise ValueError("Voting has not started yet.")
 
         if now > election.end_date:
-            raise ValueError(
-                "Voting has ended."
-            )
+            raise ValueError("Voting has ended.")
 
-        # 2. Eligibility
         eligible = ElectionEligibility.objects.filter(
             election=election,
             voter=voter,
@@ -50,19 +40,12 @@ class VotingSecurityService:
                 "You are not eligible to vote in this election."
             )
 
-        # 3. Position belongs to election
         if position.election_id != election.id:
-            raise ValueError(
-                "Invalid position selected."
-            )
+            raise ValueError("Invalid position selected.")
 
-        # 4. Candidate belongs to position
         if candidate.position_id != position.id:
-            raise ValueError(
-                "Invalid candidate selected."
-            )
+            raise ValueError("Invalid candidate selected.")
 
-        # 5. Duplicate vote
         if Vote.objects.filter(
             voter=voter,
             candidate__position=position,
@@ -75,25 +58,49 @@ class VotingSecurityService:
     @transaction.atomic
     def cast_vote(voter, election, position, candidate):
 
+        # Lock the position to serialize concurrent vote submissions
+        # for the same position.
+        try:
+            locked_position = (
+                Position.objects
+                .select_for_update()
+                .get(pk=position.pk)
+            )
+        except Position.DoesNotExist:
+            raise ValueError("The selected position no longer exists.")
+
+        # Reload related records so validation uses current database data.
+        try:
+            current_election = Election.objects.get(pk=election.pk)
+            current_candidate = Candidate.objects.get(pk=candidate.pk)
+        except (Election.DoesNotExist, Candidate.DoesNotExist):
+            raise ValueError(
+                "The selected election or candidate no longer exists."
+            )
+
         VotingSecurityService.validate_vote(
             voter,
-            election,
-            position,
-            candidate,
+            current_election,
+            locked_position,
+            current_candidate,
         )
 
         vote = Vote.objects.create(
             voter=voter,
-            candidate=candidate,
+            candidate=current_candidate,
         )
 
-        # Update vote count
-        candidate.total_votes += 1
-        candidate.save(update_fields=["total_votes"])
-
-        # Create blockchain block
+        Candidate.objects.filter(
+            pk=current_candidate.pk
+        ).update(
+            total_votes=F("total_votes") + 1
+        )
+        
+        # Block creation and vote creation share this transaction.
         BlockchainService.create_block(vote, user=voter)
 
         vote.refresh_from_db()
 
         return vote
+
+    

@@ -71,7 +71,10 @@ export default function Dashboard() {
 
     const [hourlyTurnout, setHourlyTurnout] = useState([]);
 
-    const [classDistribution, setClassDistribution] = useState([]);
+    const [classDistribution, setClassDistribution] = useState({
+        grouping_fields: [],
+        distribution: [],
+    });
 
     const [liveStatus, setLiveStatus] = useState(null);
 
@@ -204,7 +207,10 @@ export default function Dashboard() {
 
         setHourlyTurnout([]);
 
-        setClassDistribution([]);
+        setClassDistribution({
+            grouping_fields: [],
+            distribution: [],
+        });
 
         setLiveStatus(null);
 
@@ -371,17 +377,23 @@ export default function Dashboard() {
              * ============================================================
              */
 
-            const classData =
-                getSettledValue(
-                    classResult,
-                    []
-                );
-
-            setClassDistribution(
-                Array.isArray(classData)
-                    ? classData
-                    : []
+            const classData = getSettledValue(
+                classResult,
+                {
+                    grouping_fields: [],
+                    class_distribution: [],
+                }
             );
+
+            setClassDistribution({
+                grouping_fields: Array.isArray(classData?.grouping_fields)
+                    ? classData.grouping_fields
+                    : [],
+
+                distribution: Array.isArray(classData?.class_distribution)
+                    ? classData.class_distribution
+                    : [],
+            });
 
 
             /*

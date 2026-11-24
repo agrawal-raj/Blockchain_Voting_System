@@ -61,11 +61,15 @@ export default function VoteHistory() {
                 await VotingSecurityService.getVoteHistory();
 
 
-            setHistory(
-                Array.isArray(response)
-                    ? response
-                    : []
-            );
+            const records = Array.isArray(response)
+                ? response
+                : Array.isArray(response?.results)
+                    ? response.results
+                    : Array.isArray(response?.data)
+                        ? response.data
+                        : [];
+
+            setHistory(records);
 
         }
 
@@ -672,6 +676,7 @@ export default function VoteHistory() {
 
                                                             {
                                                                 vote.election ||
+                                                                vote.election_title ||
                                                                 "—"
                                                             }
 
@@ -692,6 +697,7 @@ export default function VoteHistory() {
 
                                                             {
                                                                 vote.position ||
+                                                                vote.position_title ||
                                                                 "—"
                                                             }
 
@@ -792,6 +798,7 @@ export default function VoteHistory() {
 
                                                         {
                                                             vote.election ||
+                                                                vote.election_title ||
                                                             "Unknown Election"
                                                         }
 
@@ -835,6 +842,7 @@ export default function VoteHistory() {
 
                                                         {
                                                             vote.position ||
+                                                                vote.position_title ||
                                                             "—"
                                                         }
 

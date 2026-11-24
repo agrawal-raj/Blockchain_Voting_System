@@ -55,6 +55,11 @@ class ElectionResultSerializer(serializers.ModelSerializer):
         ]
 
     def get_winner_name(self, obj):
+        if obj.is_tie:
+            return "Tie"
+
+        if not obj.winner:
+            return None
         return (
             f"{obj.winner.first_name} "
             f"{obj.winner.last_name}"

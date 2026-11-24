@@ -1,3 +1,4 @@
+
 from rest_framework import status
 from django.shortcuts import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
@@ -23,6 +24,7 @@ from .services import  VotingSecurityService
 from elections.models import Election
 from positions.models import Position
 from candidates.models import Candidate
+from voter_management.models import ElectionEligibility
 
 from blockchain.models import BlockchainBlock
 from blockchain.services import BlockchainService
@@ -86,7 +88,7 @@ class CastVoteView(APIView):
                     "success": True,
                     "message": "Vote cast successfully.",
                     "vote_id": str(vote.id),
-                    "transaction_hash": vote.transaction_hash,
+                    # "transaction_hash": vote.transaction_hash,
                 },
                 status=status.HTTP_201_CREATED,
             )
@@ -106,24 +108,21 @@ class AvailableElectionListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-
         elections = (
             Election.objects
             .filter(
-                status=Election.Status.ACTIVE
+                status=Election.Status.ACTIVE,
+                voter_eligibilities__voter=request.user,
+                voter_eligibilities__status=ElectionEligibility.Status.ELIGIBLE,
             )
             .select_related("organization")
+            .distinct()
         )
 
-        serializer = AvailableElectionSerializer(
-            elections,
-            many=True,
-        )
+        serializer = AvailableElectionSerializer(elections, many=True)
+        return Response(serializer.data)
 
-        return Response(
-            serializer.data
-        )
-
+   
 
 @extend_schema(
     summary="Election Positions",
@@ -137,23 +136,25 @@ class ElectionDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        election = get_object_or_404(
+            Election.objects.filter(
+                voter_eligibilities__voter=request.user,
+                voter_eligibilities__status=ElectionEligibility.Status.ELIGIBLE,
+            ).distinct(),
+            id=pk,
+            status=Election.Status.ACTIVE,
+        )
 
         positions = (
             Position.objects
-            .filter(
-                election_id=pk
-            )
+            .filter(election=election)
             .order_by("display_order")
         )
 
-        serializer = PositionSerializer(
-            positions,
-            many=True,
-        )
+        serializer = PositionSerializer(positions, many=True)
+        return Response(serializer.data)
 
-        return Response(
-            serializer.data
-        )
+    
 
 
 @extend_schema(
@@ -168,21 +169,32 @@ class PositionCandidateListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        position = get_object_or_404(
+            Position.objects.select_related("election"),
+            id=pk,
+        )
+
+        eligible = ElectionEligibility.objects.filter(
+            election=position.election,
+            voter=request.user,
+            status=ElectionEligibility.Status.ELIGIBLE,
+        ).exists()
+
+        if not eligible or position.election.status != Election.Status.ACTIVE:
+            return Response(
+                {"success": False, "message": "You are not eligible to view candidates for this election."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         candidates = Candidate.objects.filter(
-            position_id=pk,
+            position=position,
             is_active=True,
         )
 
-        serializer = CandidateVotingSerializer(
-            candidates,
-            many=True,
-        )
+        serializer = CandidateVotingSerializer(candidates, many=True)
+        return Response(serializer.data)
 
-        return Response(
-            serializer.data
-        )
-
+   
 
 @extend_schema(
     summary="Vote History",
@@ -290,23 +302,35 @@ class VoteBlockchainVerificationView(APIView):
         # This reuses the project's existing validator.
         # ---------------------------------------------------------
 
-        chain_valid = BlockchainValidator.verify()
+        chain_diagnostics = BlockchainValidator.verify_detailed()
+        chain_valid = chain_diagnostics["chain_valid"]
 
-
-        # ---------------------------------------------------------
-        # Verify this specific vote's Merkle root.
-        # ---------------------------------------------------------
-
-        recalculated_merkle = (
-            BlockchainService.generate_merkle_root(
-                vote
-            )
+        # Find the selected block's checks in the complete-chain report.
+        selected_diagnostic = next(
+            (
+                item for item in chain_diagnostics["blocks"]
+                if item["vote_id"] == str(vote.id)
+            ),
+            None,
         )
+
+        # Verify this specific vote's Merkle root.
+        if block.vote_snapshot is None:
+                # Legacy block: preserve the original hashing algorithm.
+                recalculated_merkle = (
+                    BlockchainService.generate_legacy_merkle_root(vote)
+                )
+        else:
+            # New block: verify using the stored snapshot.
+            recalculated_merkle = (
+                BlockchainService.generate_merkle_root(
+                    block.vote_snapshot
+                )
+            )
 
         merkle_valid = (
-            recalculated_merkle
-            == block.merkle_root
-        )
+            recalculated_merkle == block.merkle_root
+            )
 
 
         # ---------------------------------------------------------
@@ -382,17 +406,49 @@ class VoteBlockchainVerificationView(APIView):
             )
 
         else:
+            failed = []
+            if not merkle_valid:
+                failed.append("the vote's Merkle root does not match")
+            if not hash_valid:
+                failed.append("the block hash does not match")
+            if not previous_block_valid:
+                failed.append("the previous-block link does not match")
+            if selected_diagnostic and not selected_diagnostic["block_number_valid"]:
+                failed.append("the block number sequence is invalid")
+            if not chain_valid:
+                failed.append("at least one block in the full chain failed validation")
 
             message = (
-                "Blockchain verification failed. "
-                "The vote record or blockchain integrity "
-                "could not be verified."
+                "Blockchain verification failed: " + "; ".join(failed) + "."
+                if failed else
+                "Blockchain verification failed. Check the diagnostic fields."
             )
 
 
         return Response(
             {
                 "verified": verified,
+                "chain_valid": chain_valid,
+                "merkle_valid": merkle_valid,
+                "hash_valid": hash_valid,
+                "previous_block_valid": previous_block_valid,
+                "block_number_valid": (
+                    selected_diagnostic["block_number_valid"]
+                    if selected_diagnostic else False
+                ),
+                "verification_checks": selected_diagnostic,
+                "failed_checks": [
+                    label for label, passed in {
+                        "whole_chain": chain_valid,
+                        "merkle_root": merkle_valid,
+                        "block_hash": hash_valid,
+                        "previous_block_link": previous_block_valid,
+                        "block_number_sequence": (
+                            selected_diagnostic["block_number_valid"]
+                            if selected_diagnostic else False
+                        ),
+                    }.items() if not passed
+                ],
 
                 "vote_id": str(
                     vote.id
@@ -460,10 +516,11 @@ class MyVotesView(APIView):
 
         votes = Vote.objects.filter(
             voter=request.user
-        ).select_related(
-            "election",
-            "position",
+        ).order_by("-voted_at").select_related(
             "candidate",
+            "candidate__position",
+            "candidate__position__election",
+            "candidate__position__election__organization",
         )
 
         serializer = VoteHistorySerializer(

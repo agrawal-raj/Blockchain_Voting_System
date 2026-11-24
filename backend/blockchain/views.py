@@ -31,7 +31,7 @@ class BlockchainListView(generics.ListAPIView):
 
     serializer_class = BlockchainBlockSerializer
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminUser]
 
 
 @extend_schema(
@@ -48,7 +48,7 @@ class BlockchainDetailView(generics.RetrieveAPIView):
 
     serializer_class = BlockchainBlockSerializer
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminUser]
 
     lookup_field = "block_number"
 
@@ -58,13 +58,18 @@ class BlockchainDetailView(generics.RetrieveAPIView):
     description="Verify the integrity of the blockchain.",
     tags=["Blockchain"],
 )
+
+
 class BlockchainVerifyView(APIView):
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [
+        IsAuthenticated,
+        IsAdminUser,
+    ]
 
     def get(self, request):
 
-        valid = BlockchainValidator.verify()
+        diagnostics = BlockchainValidator.verify_detailed()
 
         AuditService.log(
             user=request.user,
@@ -72,17 +77,30 @@ class BlockchainVerifyView(APIView):
             module="Blockchain",
             description=(
                 "Blockchain verified successfully."
-                if valid
+                if diagnostics["chain_valid"]
                 else "Blockchain verification failed."
             ),
             request=request,
         )
-        return Response(
-            {
-                "valid": valid,
-                "total_blocks": BlockchainBlock.objects.count(),
-            }
-        )
+
+        return Response({
+            "valid": diagnostics["chain_valid"],
+            "total_blocks": diagnostics["total_blocks"],
+            "invalid_blocks": diagnostics["invalid_blocks"],
+            "missing_block_numbers": diagnostics["missing_block_numbers"],
+            "orphan_vote_count": diagnostics["orphan_vote_count"],
+            "orphan_vote_ids": diagnostics["orphan_vote_ids"],
+            "state_exists": diagnostics["state_exists"],
+            "state_valid": diagnostics["state_valid"],
+            "actual_latest_block_number": diagnostics[
+                "actual_latest_block_number"
+            ],
+            "actual_latest_block_hash": diagnostics[
+                "actual_latest_block_hash"
+            ],
+            "blocks": diagnostics["blocks"],
+        })
+
 
 class ElectionBlockchainVerificationView(APIView):
 
@@ -97,28 +115,6 @@ class ElectionBlockchainVerificationView(APIView):
             Election,
             id=election_id,
         )
-
-        # verification = BlockchainService.verify_election_blockchain(
-        #     election
-        # )
-
-        # summary = ElectionAuditSummarySerializer({
-        #     "election_id": election.id,
-        #     "election_title": election.title,
-        #     "organization": election.organization.name,
-        #     "total_blocks": verification["total_blocks"],
-        #     "verified_blocks": verification["verified_blocks"],
-        #     "invalid_blocks": verification["invalid_blocks"],
-        #     "verified_percentage": round(
-        #         (
-        #             verification["verified_blocks"]
-        #             * 100
-        #             / verification["total_blocks"]
-        #         ) if verification["total_blocks"] else 0,
-        #         2,
-        #     ),
-        #     "blockchain_valid": verification["blockchain_valid"],
-        # })
 
         verification = BlockchainService.verify_election_blockchain(
             election

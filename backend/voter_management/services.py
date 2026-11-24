@@ -1,8 +1,13 @@
 from django.utils import timezone
+from django.conf import settings
+from datetime import timedelta
+import hashlib
+import secrets
 from django.db.models import Count, Q
 from django.db import transaction
 import pandas as pd
 from accounts.models import User
+from common.services.email_service import EmailService
 from elections.models import Election
 from .models import (
     ElectionEligibility,
@@ -16,6 +21,13 @@ from .models import (
     OfficialVoterRecord,
     VoterAccountActivationToken,
 )
+from decimal import Decimal, InvalidOperation
+
+from candidates.models import (
+    CandidateEligibilityRule,
+    CandidateEligibility,
+)
+
 class RegistrationFormService:
 
     REQUIRED_ACCOUNT_FIELDS = {
@@ -25,22 +37,6 @@ class RegistrationFormService:
         "mobile_number": RegistrationField.FieldType.PHONE,
     }
 
-    # REQUIRED_SYSTEM_FIELDS = {
-    #     "first_name": RegistrationField.FieldType.TEXT,
-    #     "last_name": RegistrationField.FieldType.TEXT,
-    #     "date_of_birth": RegistrationField.FieldType.DATE,
-    #     "class": RegistrationField.FieldType.TEXT,
-    #     "section": RegistrationField.FieldType.TEXT,
-    #     "roll_number": RegistrationField.FieldType.TEXT,
-    #     "email": RegistrationField.FieldType.EMAIL,
-    #     "mobile_number": RegistrationField.FieldType.PHONE,
-    # }
-
-    # REQUIRED_IDENTIFIER_FIELDS = {
-    #     "class",
-    #     "section",
-    #     "roll_number",
-    # }
 
     @staticmethod
     def validate_form_configuration(form):
@@ -255,9 +251,6 @@ class RegistrationFormService:
             form
         )
 
-        # RegistrationFormService.validate_system_fields(
-        #     form
-        # )
 
         form.status = RegistrationForm.Status.PUBLISHED
 
@@ -330,85 +323,6 @@ class RegistrationFormService:
 
         return form
 
-    # @staticmethod
-    # def validate_system_fields(form):
-    #     fields = {
-    #         field.field_key: field
-    #         for field in form.fields.all()
-    #     }
-
-    #     missing_fields = [
-    #         field_key
-    #         for field_key
-    #         in RegistrationFormService.REQUIRED_SYSTEM_FIELDS
-    #         if field_key not in fields
-    #     ]
-
-    #     if missing_fields:
-    #         raise ValueError(
-    #             "Registration form is missing required "
-    #             "system fields: "
-    #             + ", ".join(missing_fields)
-    #             + "."
-    #         )
-
-    #     invalid_types = []
-
-    #     for field_key, expected_type in (
-    #         RegistrationFormService
-    #         .REQUIRED_SYSTEM_FIELDS
-    #         .items()
-    #     ):
-    #         field = fields[field_key]
-
-    #         if field.field_type != expected_type:
-    #             invalid_types.append(
-    #                 f"{field_key} must use "
-    #                 f"{expected_type} field type"
-    #             )
-
-    #     if invalid_types:
-    #         raise ValueError(
-    #             "Invalid system field configuration: "
-    #             + "; ".join(invalid_types)
-    #             + "."
-    #         )
-
-    #     optional_fields = [
-    #         field_key
-    #         for field_key in (
-    #             RegistrationFormService
-    #             .REQUIRED_SYSTEM_FIELDS
-    #         )
-    #         if not fields[field_key].is_required
-    #     ]
-
-    #     if optional_fields:
-    #         raise ValueError(
-    #             "Required system fields must be marked "
-    #             "as required: "
-    #             + ", ".join(optional_fields)
-    #             + "."
-    #         )
-
-    #     missing_identifiers = [
-    #         field_key
-    #         for field_key in (
-    #             RegistrationFormService
-    #             .REQUIRED_IDENTIFIER_FIELDS
-    #         )
-    #         if not fields[field_key].is_identifier
-    #     ]
-
-    #     if missing_identifiers:
-    #         raise ValueError(
-    #             "These voter identity fields must be marked "
-    #             "as identifier fields: "
-    #             + ", ".join(missing_identifiers)
-    #             + "."
-    #         )
-
-    #     return True
 
 class OfficialVoterDatasetService:
 
@@ -536,16 +450,6 @@ class OfficialVoterDatasetService:
 
 class DatasetProcessingService:
 
-    # REQUIRED_COLUMNS = [
-    #     "first_name",
-    #     "last_name",
-    #     "date_of_birth",
-    #     "class",
-    #     "section",
-    #     "roll_number",
-    #     "email",
-    #     "mobile_number",
-    # ]
 
     @staticmethod
     def normalize_value(value):
@@ -665,26 +569,6 @@ class DatasetProcessingService:
                     dataset.error_message
                 )
 
-            # missing_columns = [
-            #     column
-            #     for column in DatasetProcessingService.REQUIRED_COLUMNS
-            #     if column not in dataframe.columns
-            # ]
-
-            # if missing_columns:
-
-            #     dataset.status = OfficialVoterDataset.Status.FAILED
-            #     dataset.error_message = (
-            #         f"Missing required columns: {', '.join(missing_columns)}"
-            #     )
-            #     dataset.save(
-            #         update_fields=[
-            #             "status",
-            #             "error_message",
-            #         ]
-            #     )
-
-            #     raise ValueError(dataset.error_message)
 
             total_records = len(dataframe.index)
 
@@ -953,12 +837,6 @@ class AutomaticVerificationService:
     - Duplicate identity protection.
     """
 
-    # SUPPORTING_FIELDS = [
-    #     "first_name",
-    #     "last_name",
-    #     "date_of_birth",
-    # ]
-
     @staticmethod
     def verify_registration(registration):
         election = registration.election
@@ -980,17 +858,7 @@ class AutomaticVerificationService:
         ]:
             return verification
 
-        # -------------------------------------------------
-        # STEP 1 — GET PROCESSED DATASET
-        # -------------------------------------------------
-        # dataset = (
-        #     OfficialVoterDataset.objects.filter(
-        #         election=election,
-        #         status=OfficialVoterDataset.Status.PROCESSED,
-        #     )
-        #     .prefetch_related("records")
-        #     .first()
-        # )
+
 
         dataset = (
             OfficialVoterDataset.objects.filter(
@@ -1232,6 +1100,10 @@ class AutomaticVerificationService:
             matched_record.is_matched = True
             matched_record.save(update_fields=["is_matched"])
 
+        VoterActivationTokenService.schedule_issue_after_commit(
+            registration.id
+        )
+
         return verification
             
 
@@ -1428,6 +1300,10 @@ class VerificationManagementService:
                 ]
             )
 
+        VoterActivationTokenService.schedule_issue_after_commit(
+            registration.id
+        )
+
         return verification
 
 
@@ -1525,6 +1401,209 @@ class VerificationManagementService:
             ).count(),
         }
 
+
+class VoterActivationTokenService:
+    TOKEN_LIFETIME_HOURS = 24
+    RESEND_COOLDOWN_SECONDS = 60
+
+    @staticmethod
+    def _hash_token(raw_token):
+        return hashlib.sha256(
+            raw_token.encode("utf-8")
+        ).hexdigest()
+
+    @staticmethod
+    def _registration_responses(registration):
+        return {
+            response.field.field_key: str(response.value).strip()
+            for response in registration.responses.all()
+        }
+
+    @classmethod
+    @transaction.atomic
+    def issue_activation(cls, registration, *, send_email=True):
+        registration = (
+            VoterRegistration.objects
+            .select_for_update()
+            .select_related("verification", "election")
+            .prefetch_related("responses__field")
+            .get(pk=registration.pk)
+        )
+
+        if registration.voter_id:
+            raise ValueError("Voter account is already activated.")
+
+        if registration.status != VoterRegistration.Status.VERIFIED:
+            raise ValueError("Only verified registrations can receive an activation link.")
+
+        verification = getattr(registration, "verification", None)
+        allowed = {
+            VoterVerification.Status.AUTO_VERIFIED,
+            VoterVerification.Status.MANUAL_VERIFIED,
+        }
+        if verification is None or verification.status not in allowed:
+            raise ValueError("Voter identity is not approved for account activation.")
+
+        responses = cls._registration_responses(registration)
+        email = responses.get("email", "").strip().lower()
+        first_name = responses.get("first_name", "").strip()
+        if not email:
+            raise ValueError("Verified registration does not contain an email address.")
+
+        now = timezone.now()
+        VoterAccountActivationToken.objects.filter(
+            registration=registration,
+            used_at__isnull=True,
+            invalidated_at__isnull=True,
+        ).update(
+            invalidated_at=now,
+            is_active=False,
+            updated_at=now,
+        )
+
+        raw_token = secrets.token_urlsafe(32)
+        token_record = VoterAccountActivationToken.objects.create(
+            registration=registration,
+            token_hash=cls._hash_token(raw_token),
+            expires_at=now + timedelta(hours=cls.TOKEN_LIFETIME_HOURS),
+        )
+
+        if send_email:
+            activation_url = (
+                settings.FRONTEND_URL.rstrip("/")
+                + "/activate-voter-account?token="
+                + raw_token
+            )
+            EmailService.send_voter_activation_email(
+                email=email,
+                first_name=first_name or "Voter",
+                election_title=registration.election.title,
+                activation_url=activation_url,
+                expires_hours=cls.TOKEN_LIFETIME_HOURS,
+            )
+
+        return token_record, raw_token
+
+    @classmethod
+    def schedule_issue_after_commit(cls, registration_id):
+        def issue_safely():
+            try:
+                registration = VoterRegistration.objects.get(pk=registration_id)
+                cls.issue_activation(registration, send_email=True)
+            except Exception:
+                # Verification is already committed. A mail/provider failure must
+                # not undo a valid verification; resend is the recovery path.
+                return
+
+        transaction.on_commit(issue_safely, robust=True)
+
+    @classmethod
+    def validate_token(cls, raw_token):
+        token_hash = cls._hash_token(str(raw_token or ""))
+        token = (
+            VoterAccountActivationToken.objects
+            .select_related("registration__verification", "registration__election")
+            .filter(token_hash=token_hash)
+            .first()
+        )
+        if token is None:
+            raise ValueError("Activation link is invalid.")
+        if token.used_at is not None:
+            raise ValueError("Activation link has already been used.")
+        if token.invalidated_at is not None or not token.is_active:
+            raise ValueError("Activation link is no longer valid.")
+        if token.expires_at <= timezone.now():
+            raise ValueError("Activation link has expired.")
+
+        registration = token.registration
+        if registration.voter_id:
+            raise ValueError("Voter account has already been activated.")
+        if registration.status != VoterRegistration.Status.VERIFIED:
+            raise ValueError("Voter registration is not verified.")
+        verification = getattr(registration, "verification", None)
+        allowed = {
+            VoterVerification.Status.AUTO_VERIFIED,
+            VoterVerification.Status.MANUAL_VERIFIED,
+        }
+        if verification is None or verification.status not in allowed:
+            raise ValueError("Voter identity is not approved for activation.")
+        return token
+
+    @classmethod
+    @transaction.atomic
+    def activate_with_token(cls, *, raw_token, password):
+        token_hash = cls._hash_token(raw_token)
+        token = (
+            VoterAccountActivationToken.objects
+            .select_for_update()
+            .select_related("registration__verification")
+            .get(token_hash=token_hash)
+        )
+        cls.validate_token(raw_token)
+
+        registration = (
+            VoterRegistration.objects
+            .select_for_update()
+            .prefetch_related("responses__field")
+            .get(pk=token.registration_id)
+        )
+        responses = cls._registration_responses(registration)
+        email = responses.get("email", "").strip().lower()
+
+        user = VoterAccountActivationService.activate_account(
+            registration=registration,
+            responses=responses,
+            email=email,
+            password=password,
+        )
+
+        token.used_at = timezone.now()
+        token.is_active = False
+        token.save(update_fields=["used_at", "is_active", "updated_at"])
+
+        VoterAccountActivationToken.objects.filter(
+            registration=registration,
+            used_at__isnull=True,
+            invalidated_at__isnull=True,
+        ).exclude(pk=token.pk).update(
+            invalidated_at=timezone.now(),
+            is_active=False,
+        )
+        return user, registration
+
+    @classmethod
+    def resend_activation(cls, *, registration_id, email):
+        try:
+            registration = (
+                VoterRegistration.objects
+                .select_related("verification", "election")
+                .prefetch_related("responses__field")
+                .get(pk=registration_id)
+            )
+        except (VoterRegistration.DoesNotExist, ValueError, TypeError):
+            return
+
+        responses = cls._registration_responses(registration)
+        registered_email = responses.get("email", "").strip().lower()
+        if registered_email != str(email or "").strip().lower():
+            return
+        if registration.voter_id or registration.status != VoterRegistration.Status.VERIFIED:
+            return
+
+        latest = (
+            VoterAccountActivationToken.objects
+            .filter(registration=registration)
+            .order_by("-created_at")
+            .first()
+        )
+        if latest and (
+            timezone.now() - latest.created_at
+        ).total_seconds() < cls.RESEND_COOLDOWN_SECONDS:
+            return
+
+        cls.issue_activation(registration, send_email=True)
+
+
 class VoterAccountActivationService:
 
     @staticmethod
@@ -1617,28 +1696,6 @@ class VoterAccountActivationService:
             is_verified=True,
         )
 
-        # Your User model also had student_id in the
-        # latest accounts implementation. Populate it
-        # when that field exists.
-        user_field_names = {
-            field.name
-            for field in User._meta.fields
-        }
-
-        if "student_id" in user_field_names:
-
-            student_id = (
-                responses.get("student_id")
-                or responses.get("roll_number")
-                or ""
-            )
-
-            student_id = str(
-                student_id
-            ).strip()
-
-            if student_id:
-                user.student_id = student_id
 
         user.set_password(password)
 
@@ -2068,162 +2125,676 @@ class EligibilityEvaluationService:
             .distinct()
         )
 
+# ============================================================
+# Candidate Eligibility Evaluation Service
+# ============================================================
 
-# class EligibilityEvaluationService:
-#     """
-#     Evaluates verified voter registrations against election eligibility rules.
-#     """
+class CandidateEligibilityEvaluationService:
+    """
+    Evaluates whether a verified voter is eligible to become
+    a candidate for a specific position.
 
-#     @staticmethod
-#     def evaluate_registration(registration):
-#         election = registration.election
+    Candidate eligibility is an additional layer on top of
+    existing election-level voter eligibility.
 
-#         if not registration.voter:
-#             raise ValueError(
-#                 "Registration has no activated voter account."
-#             )
+    Flow:
 
-#         if registration.status != VoterRegistration.Status.VERIFIED:
-#             raise ValueError(
-#                 "Only verified registrations can be evaluated."
-#             )
+        Verified Registration
+                ↓
+        ElectionEligibility = ELIGIBLE
+                ↓
+        CandidateEligibilityRule
+                ↓
+        CandidateEligibility
+    """
 
-#         rules = EligibilityRule.objects.filter(
-#             registration_form__election=election,
-#             is_active=True,
-#         )
+    
+    @staticmethod
+    def get_active_rules(position):
+        """
+        Return active candidate eligibility rules for a position.
+        Registration-field and dataset-field rules are both supported.
+        """
+        return (
+            CandidateEligibilityRule.objects
+            .filter(
+                position=position,
+                is_active=True,
+            )
+            .select_related(
+                "registration_field",
+                "registration_field__registration_form",
+            )
+            .order_by("created_at")
+        )
 
-#         responses = {
-#             response.field.field_key: str(response.value).strip()
-#             for response in registration.responses.select_related("field")
-#         }
+    @staticmethod
+    def _normalize_value(value):
+        """
+        Convert registration/JSON values into a predictable
+        comparison representation.
+        """
 
-#         eligible = True
-#         reasons = []
+        if value is None:
+            return ""
 
-#         for rule in rules:
-#             voter_value = responses.get(rule.field_key, "").strip()
+        if isinstance(value, bool):
+            return value
 
-#             expected = rule.expected_value
+        if isinstance(value, (int, float, Decimal)):
+            return value
 
-#             operator = rule.operator
+        return str(value).strip()
 
-#             if operator == EligibilityRule.Operator.EQUALS:
-#                 if voter_value != str(expected):
-#                     eligible = False
-#                     reasons.append(
-#                         f"{rule.field_key} must equal {expected}"
-#                     )
+    @staticmethod
+    def _compare_values(voter_value, expected_value):
+        """
+        Compare values intelligently.
 
-#             elif operator == EligibilityRule.Operator.NOT_EQUALS:
-#                 if voter_value == str(expected):
-#                     eligible = False
-#                     reasons.append(
-#                         f"{rule.field_key} must not equal {expected}"
-#                     )
+        Numeric values are compared numerically.
 
-#             elif operator == EligibilityRule.Operator.IN:
-#                 allowed = [str(v).strip() for v in expected]
-#                 if voter_value not in allowed:
-#                     eligible = False
-#                     reasons.append(
-#                         f"{rule.field_key} must be one of {allowed}"
-#                     )
+        Other values are compared as normalized strings.
 
-#             elif operator == EligibilityRule.Operator.NOT_IN:
-#                 blocked = [str(v).strip() for v in expected]
-#                 if voter_value in blocked:
-#                     eligible = False
-#                     reasons.append(
-#                         f"{rule.field_key} cannot be one of {blocked}"
-#                     )
+        This allows rules such as:
 
-#         eligibility, _ = ElectionEligibility.objects.get_or_create(
-#             election=election,
-#             voter=registration.voter,
-#         )
+            age >= 18
+            experience > 2
+            class == "12"
+            department == "IT"
+        """
 
-#         eligibility.status = (
-#             ElectionEligibility.Status.ELIGIBLE
-#             if eligible
-#             else ElectionEligibility.Status.INELIGIBLE
-#         )
+        voter_value = (
+            CandidateEligibilityEvaluationService
+            ._normalize_value(voter_value)
+        )
 
-#         eligibility.reason = (
-#             "Matched all eligibility rules."
-#             if eligible
-#             else "; ".join(reasons)
-#         )
+        expected_value = (
+            CandidateEligibilityEvaluationService
+            ._normalize_value(expected_value)
+        )
 
-#         eligibility.save(
-#             update_fields=[
-#                 "status",
-#                 "reason",
-#                 "evaluated_at",
-#             ]
-#         )
+        try:
+            voter_number = Decimal(
+                str(voter_value).strip()
+            )
 
-#         return eligibility
+            expected_number = Decimal(
+                str(expected_value).strip()
+            )
 
-#     @staticmethod
-#     def evaluate_all(election):
-#         registrations = (
-#             VoterRegistration.objects.filter(
-#                 election=election,
-#                 status=VoterRegistration.Status.VERIFIED,
-#             )
-#             .select_related("voter")
-#             .prefetch_related("responses__field")
-#         )
+            return (
+                voter_number,
+                expected_number,
+            )
 
-#         stats = {
-#             "processed": 0,
-#             "eligible": 0,
-#             "ineligible": 0,
-#             "errors": [],
-#         }
+        except (
+            InvalidOperation,
+            ValueError,
+            TypeError,
+        ):
+            return (
+                str(voter_value).strip().lower(),
+                str(expected_value).strip().lower(),
+            )
 
-#         for registration in registrations:
-#             try:
-#                 eligibility = EligibilityEvaluationService.evaluate_registration(
-#                     registration
-#                 )
+    @staticmethod
+    def _rule_matches(
+        voter_value,
+        operator,
+        expected_value,
+    ):
+        """
+        Evaluate one candidate eligibility rule.
+        """
 
-#                 stats["processed"] += 1
+        normalized_voter = (
+            CandidateEligibilityEvaluationService
+            ._normalize_value(voter_value)
+        )
 
-#                 if (
-#                     eligibility.status
-#                     == ElectionEligibility.Status.ELIGIBLE
-#                 ):
-#                     stats["eligible"] += 1
-#                 else:
-#                     stats["ineligible"] += 1
+        if operator == (
+            CandidateEligibilityRule.Operator.EQUALS
+        ):
+            return (
+                str(normalized_voter).strip().lower()
+                ==
+                str(
+                    CandidateEligibilityEvaluationService
+                    ._normalize_value(expected_value)
+                ).strip().lower()
+            )
 
-#             except Exception as exc:
-#                 stats["errors"].append(
-#                     {
-#                         "registration": str(registration.id),
-#                         "error": str(exc),
-#                     }
-#                 )
+        if operator == (
+            CandidateEligibilityRule.Operator.NOT_EQUALS
+        ):
+            return (
+                str(normalized_voter).strip().lower()
+                !=
+                str(
+                    CandidateEligibilityEvaluationService
+                    ._normalize_value(expected_value)
+                ).strip().lower()
+            )
 
-#         return stats
+        if operator == (
+            CandidateEligibilityRule.Operator.IN
+        ):
+            values = (
+                expected_value
+                if isinstance(expected_value, list)
+                else [expected_value]
+            )
 
-#     @staticmethod
-#     def get_eligible_voters(election):
-#         return (
-#             ElectionEligibility.objects.filter(
-#                 election=election,
-#                 status=ElectionEligibility.Status.ELIGIBLE,
-#             )
-#             .select_related("voter")
-#             .order_by("voter__email")
-#         )
+            normalized_allowed = {
+                str(
+                    CandidateEligibilityEvaluationService
+                    ._normalize_value(value)
+                ).strip().lower()
+                for value in values
+            }
 
-#     @staticmethod
-#     def get_voter_eligible_elections(voter):
-#         return Election.objects.filter(
-#             voter_eligibilities__voter=voter,
-#             voter_eligibilities__status=ElectionEligibility.Status.ELIGIBLE,
-#             status=Election.Status.ACTIVE,
-#         ).distinct()
+            return (
+                str(normalized_voter)
+                .strip()
+                .lower()
+                in normalized_allowed
+            )
+
+        if operator == (
+            CandidateEligibilityRule.Operator.NOT_IN
+        ):
+            values = (
+                expected_value
+                if isinstance(expected_value, list)
+                else [expected_value]
+            )
+
+            normalized_blocked = {
+                str(
+                    CandidateEligibilityEvaluationService
+                    ._normalize_value(value)
+                ).strip().lower()
+                for value in values
+            }
+
+            return (
+                str(normalized_voter)
+                .strip()
+                .lower()
+                not in normalized_blocked
+            )
+
+        if operator in [
+            CandidateEligibilityRule.Operator.GREATER_THAN,
+            CandidateEligibilityRule.Operator.GREATER_THAN_OR_EQUAL,
+            CandidateEligibilityRule.Operator.LESS_THAN,
+            CandidateEligibilityRule.Operator.LESS_THAN_OR_EQUAL,
+        ]:
+
+            voter_comparable, expected_comparable = (
+                CandidateEligibilityEvaluationService
+                ._compare_values(
+                    voter_value,
+                    expected_value,
+                )
+            )
+
+            if operator == (
+                CandidateEligibilityRule.Operator.GREATER_THAN
+            ):
+                return (
+                    voter_comparable
+                    > expected_comparable
+                )
+
+            if operator == (
+                CandidateEligibilityRule.Operator.GREATER_THAN_OR_EQUAL
+            ):
+                return (
+                    voter_comparable
+                    >= expected_comparable
+                )
+
+            if operator == (
+                CandidateEligibilityRule.Operator.LESS_THAN
+            ):
+                return (
+                    voter_comparable
+                    < expected_comparable
+                )
+
+            if operator == (
+                CandidateEligibilityRule.Operator.LESS_THAN_OR_EQUAL
+            ):
+                return (
+                    voter_comparable
+                    <= expected_comparable
+                )
+
+        raise ValueError(
+            f"Unsupported candidate eligibility operator: "
+            f"{operator}"
+        )
+
+    @staticmethod
+    def _get_verified_registration(
+        position,
+        voter,
+    ):
+        """
+        Get the verified registration belonging to the voter
+        for the election associated with the position.
+        """
+
+        registration = (
+            VoterRegistration.objects
+            .filter(
+                election=position.election,
+                voter=voter,
+                status=(
+                    VoterRegistration
+                    .Status
+                    .VERIFIED
+                ),
+            )
+            .select_related(
+                "election",
+                "voter",
+                "verification",
+            )
+            .prefetch_related(
+                "responses__field"
+            )
+            .first()
+        )
+
+        if not registration:
+            raise ValueError(
+                "No verified voter registration was found "
+                "for this election."
+            )
+
+        verification = getattr(
+            registration,
+            "verification",
+            None,
+        )
+
+        if not verification:
+            raise ValueError(
+                "Voter verification record was not found."
+            )
+
+        if verification.status not in [
+            VoterVerification.Status.AUTO_VERIFIED,
+            VoterVerification.Status.MANUAL_VERIFIED,
+        ]:
+            raise ValueError(
+                "Only successfully verified voters can be "
+                "evaluated for candidate eligibility."
+            )
+
+        return registration
+
+    @staticmethod
+    @transaction.atomic
+    def evaluate(
+        position,
+        voter,
+    ):
+        """
+        Evaluate candidate eligibility for one voter and one
+        position.
+
+        Existing election-level eligibility must already be
+        ELIGIBLE.
+
+        If no candidate-specific rules are configured for the
+        position, the voter remains eligible based on the
+        existing election eligibility.
+        """
+
+        election = position.election
+
+        if election.is_result_published:
+            raise ValueError(
+                "Candidate eligibility cannot be changed "
+                "after election results are published."
+            )
+
+        if not voter:
+            raise ValueError(
+                "A voter account is required."
+            )
+
+        registration = (
+            CandidateEligibilityEvaluationService
+            ._get_verified_registration(
+                position=position,
+                voter=voter,
+            )
+        )
+
+        election_eligibility = (
+            ElectionEligibility.objects
+            .filter(
+                election=election,
+                voter=voter,
+                status=(
+                    ElectionEligibility
+                    .Status
+                    .ELIGIBLE
+                ),
+            )
+            .first()
+        )
+
+        if not election_eligibility:
+            eligibility, _ = (
+                CandidateEligibility.objects
+                .update_or_create(
+                    position=position,
+                    voter=voter,
+                    defaults={
+                        "status": (
+                            CandidateEligibility
+                            .Status
+                            .INELIGIBLE
+                        ),
+                        "reason": (
+                            "Voter is not eligible "
+                            "for this election."
+                        ),
+                    },
+                )
+            )
+
+            return eligibility
+
+        rules = list(
+            CandidateEligibilityEvaluationService
+            .get_active_rules(position)
+        )
+
+        # No candidate-specific rules means that there is
+        # no additional restriction beyond election eligibility.
+        if not rules:
+
+            eligibility, _ = (
+                CandidateEligibility.objects
+                .update_or_create(
+                    position=position,
+                    voter=voter,
+                    defaults={
+                        "status": (
+                            CandidateEligibility
+                            .Status
+                            .ELIGIBLE
+                        ),
+                        "reason": (
+                            "No candidate-specific "
+                            "eligibility rules are configured. "
+                            "Election eligibility applies."
+                        ),
+                    },
+                )
+            )
+
+            return eligibility
+
+        
+        responses = {
+            response.field.field_key: response.value
+            for response in registration.responses.select_related("field")
+        }
+
+        verification = registration.verification
+        matched_record = verification.matched_record
+        dataset_values = (
+            matched_record.data
+            if matched_record and isinstance(matched_record.data, dict)
+            else {}
+        )
+
+        eligible = True
+        review_needed = False
+        reasons = []
+
+        for rule in rules:
+            if (
+                rule.data_source
+                == CandidateEligibilityRule.DataSource.REGISTRATION
+            ):
+                field = rule.registration_field
+
+                if not field:
+                    review_needed = True
+                    reasons.append(
+                        "A registration-based eligibility rule "
+                        "has no registration field configured."
+                    )
+                    continue
+
+                if field.registration_form.election_id != election.id:
+                    review_needed = True
+                    reasons.append(
+                        f"Registration field '{field.field_key}' "
+                        "belongs to a different election."
+                    )
+                    continue
+
+                voter_value = responses.get(field.field_key, "")
+                field_label = field.label or field.field_key
+
+            elif (
+                rule.data_source
+                == CandidateEligibilityRule.DataSource.OFFICIAL_DATASET
+            ):
+                dataset_key = (rule.dataset_field_key or "").strip()
+
+                if not dataset_key:
+                    review_needed = True
+                    reasons.append(
+                        "An official-dataset eligibility rule has "
+                        "no dataset column configured."
+                    )
+                    continue
+
+                if not matched_record:
+                    review_needed = True
+                    reasons.append(
+                        f"Cannot verify official dataset field "
+                        f"'{dataset_key}': no matched official record "
+                        "is linked to this registration."
+                    )
+                    continue
+
+                if dataset_key not in dataset_values:
+                    review_needed = True
+                    reasons.append(
+                        f"Official dataset field '{dataset_key}' "
+                        "is missing from the matched record."
+                    )
+                    continue
+
+                voter_value = dataset_values[dataset_key]
+                field_label = dataset_key
+
+            else:
+                review_needed = True
+                reasons.append(
+                    "The eligibility rule uses an unsupported data source."
+                )
+                continue
+
+            try:
+                matched = (
+                    CandidateEligibilityEvaluationService._rule_matches(
+                        voter_value=voter_value,
+                        operator=rule.operator,
+                        expected_value=rule.expected_value,
+                    )
+                )
+            except (
+                InvalidOperation,
+                TypeError,
+                ValueError,
+            ) as exc:
+                review_needed = True
+                reasons.append(
+                    f"Could not evaluate field '{field_label}': {exc}"
+                )
+                continue
+
+            if not matched:
+                eligible = False
+                reasons.append(
+                    f"'{field_label}' does not satisfy "
+                    f"candidate eligibility rule {rule.operator}."
+                )
+
+        if review_needed:
+            eligibility, _ = CandidateEligibility.objects.update_or_create(
+                position=position,
+                voter=voter,
+                defaults={
+                    "status": CandidateEligibility.Status.REVIEW_NEEDED,
+                    "reason": "; ".join(reasons),
+                },
+            )
+            return eligibility
+
+        eligibility, _ = (
+            CandidateEligibility.objects
+            .update_or_create(
+                position=position,
+                voter=voter,
+                defaults={
+                    "status": (
+                        CandidateEligibility
+                        .Status
+                        .ELIGIBLE
+                        if eligible
+                        else
+                        CandidateEligibility
+                        .Status
+                        .INELIGIBLE
+                    ),
+                    "reason": (
+                        "Matched all candidate eligibility "
+                        "rules."
+                        if eligible
+                        else
+                        "; ".join(reasons)
+                    ),
+                },
+            )
+        )
+
+        return eligibility
+
+    @staticmethod
+    @transaction.atomic
+    def evaluate_all(position):
+        """
+        Evaluate all verified and election-eligible voters
+        for a specific position.
+        """
+
+        if position.election.is_result_published:
+            raise ValueError(
+                "Candidate eligibility cannot be changed "
+                "after election results are published."
+            )
+
+        voters = (
+            ElectionEligibility.objects
+            .filter(
+                election=position.election,
+                status=(
+                    ElectionEligibility
+                    .Status
+                    .ELIGIBLE
+                ),
+            )
+            .select_related(
+                "voter"
+            )
+            .order_by(
+                "voter__email"
+            )
+        )
+
+        stats = {
+            "processed": 0,
+            "eligible": 0,
+            "ineligible": 0,
+            "errors": [],
+        }
+
+        for election_eligibility in voters:
+
+            voter = election_eligibility.voter
+
+            try:
+
+                eligibility = (
+                    CandidateEligibilityEvaluationService
+                    .evaluate(
+                        position=position,
+                        voter=voter,
+                    )
+                )
+
+                stats["processed"] += 1
+
+                if (
+                    eligibility.status
+                    ==
+                    CandidateEligibility
+                    .Status
+                    .ELIGIBLE
+                ):
+                    stats["eligible"] += 1
+
+                else:
+                    stats["ineligible"] += 1
+
+            except Exception as exc:
+
+                stats["errors"].append(
+                    {
+                        "voter": str(
+                            voter.id
+                        ),
+                        "error": str(exc),
+                    }
+                )
+
+        return stats
+
+    @staticmethod
+    def get_eligible_voters(position):
+        """
+        Return voters who are eligible to nominate themselves
+        for the specified position.
+        """
+
+        return (
+            CandidateEligibility.objects
+            .filter(
+                position=position,
+                status=(
+                    CandidateEligibility
+                    .Status
+                    .ELIGIBLE
+                ),
+            )
+            .select_related(
+                "voter",
+                "position",
+            )
+            .order_by(
+                "voter__email"
+            )
+        )

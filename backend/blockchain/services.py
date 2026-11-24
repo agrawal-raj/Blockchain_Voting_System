@@ -1,11 +1,12 @@
 import hashlib
-
+import json
+from django.utils import timezone
 from django.db import transaction
 
 from audit.models import AuditLog
 from audit.services import AuditService
 
-from .models import BlockchainBlock
+from .models import BlockchainBlock, BlockchainState
 
 from django.db.models import Count
 from elections.models import Election
@@ -23,8 +24,41 @@ class BlockchainService:
         ).hexdigest()
 
     @staticmethod
-    def generate_merkle_root(vote):
+    def build_vote_snapshot(vote):
+        candidate = vote.candidate
+        position = candidate.position
+        election = position.election
+        organization = election.organization
 
+        return {
+            "vote_id": str(vote.id),
+            "voter_id": str(vote.voter_id),
+            "candidate_id": str(candidate.id),
+            "candidate_name": (
+                f"{candidate.first_name} {candidate.last_name}".strip()
+            ),
+            "position_id": str(position.id),
+            "position_title": position.title,
+            "election_id": str(election.id),
+            "election_title": election.title,
+            "organization_id": str(organization.id),
+            "organization_name": organization.name,
+            "voted_at": vote.voted_at.isoformat(),
+        }
+
+    @staticmethod
+    def generate_merkle_root(snapshot):
+        canonical_data = json.dumps(
+            snapshot,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+
+        return BlockchainService.generate_hash(canonical_data)
+
+    @staticmethod
+    def generate_legacy_merkle_root(vote):
         candidate = vote.candidate
         position = candidate.position
         election = position.election
@@ -41,32 +75,33 @@ class BlockchainService:
         )
 
         return BlockchainService.generate_hash(data)
-
+    
     @staticmethod
     @transaction.atomic
     def create_block(vote, user=None, request=None):
-        from audit.services import AuditService
 
-        previous_block = (
-            BlockchainBlock.objects
-            .order_by("-block_number")
-            .first()
+        # Lock the single blockchain state row.
+        state = (
+            BlockchainState.objects
+            .select_for_update()
+            .get(pk=1)
         )
 
-        if previous_block:
+        # Prevent creating multiple blocks for the same vote.
+        if BlockchainBlock.objects.filter(vote=vote).exists():
+            raise ValueError(
+                f"Blockchain block already exists for vote {vote.id}."
+            )
 
-            block_number = previous_block.block_number + 1
+        block_number = state.latest_block_number + 1
+        previous_hash = state.latest_block_hash
 
-            previous_hash = previous_block.current_hash
+   
 
-        else:
-
-            block_number = 1
-
-            previous_hash = "0" * 64
+        vote_snapshot = BlockchainService.build_vote_snapshot(vote)
 
         merkle_root = BlockchainService.generate_merkle_root(
-            vote
+            vote_snapshot
         )
 
         nonce = 0
@@ -80,9 +115,7 @@ class BlockchainService:
             f"{nonce}"
         )
 
-        current_hash = BlockchainService.generate_hash(
-            block_data
-        )
+        current_hash = BlockchainService.generate_hash(block_data)
 
         block = BlockchainBlock.objects.create(
             block_number=block_number,
@@ -91,6 +124,18 @@ class BlockchainService:
             current_hash=current_hash,
             nonce=nonce,
             merkle_root=merkle_root,
+            vote_snapshot=vote_snapshot,
+        )
+
+        # Update the chain state while holding the lock.
+        state.latest_block_number = block_number
+        state.latest_block_hash = current_hash
+
+        state.save(
+            update_fields=[
+                "latest_block_number",
+                "latest_block_hash",
+            ]
         )
 
         AuditService.log(
@@ -175,3 +220,5 @@ class BlockchainService:
                 f"{block.vote.candidate.last_name}"
             ),
         }
+
+

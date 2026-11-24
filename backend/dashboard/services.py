@@ -1,5 +1,5 @@
 from django.db.models import Count
-from django.db.models.functions import ExtractHour
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from datetime import timedelta
 
@@ -48,16 +48,39 @@ class DashboardService:
             role="VOTER"
         ).count()
 
-        total_votes = Vote.objects.count()
+        eligible_pairs = ElectionEligibility.objects.filter(
+                status=ElectionEligibility.Status.ELIGIBLE
+            ).values(
+                "election_id",
+                "voter_id",
+            ).distinct()
 
-        voting_percentage = 0
+        eligible_count = eligible_pairs.count()
 
-        if total_voters:
+        voted_pairs = ElectionEligibility.objects.filter(
+                status=ElectionEligibility.Status.ELIGIBLE
+            ).annotate(
+                has_voted=Exists(
+                    Vote.objects.filter(
+                        voter_id=OuterRef("voter_id"),
+                        candidate__position__election_id=OuterRef("election_id"),
+                    )
+                )
+            ).filter(
+                has_voted=True
+            ).values(
+                "election_id",
+                "voter_id",
+            ).distinct()
 
-            voting_percentage = round(
-                (total_votes / total_voters) * 100,
-                2,
+        participating_count = voted_pairs.count()
+
+        voting_percentage = (
+                round(participating_count * 100 / eligible_count, 2)
+                if eligible_count else 0
             )
+
+        
 
         return {
 
@@ -77,7 +100,7 @@ class DashboardService:
 
             "voters": total_voters,
 
-            "votes": total_votes,
+            "votes": participating_count,
 
             "voting_percentage": voting_percentage,
 
@@ -132,6 +155,10 @@ class AnalyticsService:
             position__election=election
         ).count()
 
+        blockchain_verified = (
+            BlockchainValidator.verify_election(election)["blockchain_valid"]
+        )
+
         blockchain_blocks = BlockchainBlock.objects.filter(
             vote__candidate__position__election=election
         ).count()
@@ -158,7 +185,7 @@ class AnalyticsService:
             "candidates": candidates,
 
             "blockchain_blocks": blockchain_blocks,
-            "blockchain_verified": blockchain_blocks == votes_cast,
+            "blockchain_verified": blockchain_verified,
 
             "results_published": results_published,
         }
@@ -254,32 +281,37 @@ class AnalyticsService:
 
     @staticmethod
     def get_candidate_performance(election):
-
-        positions = Position.objects.filter(
-            election=election
-        ).prefetch_related("candidates")
+        positions = Position.objects.filter(election=election)
 
         performance = []
 
         for position in positions:
-
-            candidates = (
+            candidates = list(
                 Candidate.objects.filter(position=position)
                 .annotate(vote_count=Count("votes"))
-                .order_by("-vote_count", "first_name")
+                .order_by("-vote_count", "first_name", "last_name")
             )
 
             total_votes = sum(c.vote_count for c in candidates)
+            highest_votes = candidates[0].vote_count if candidates else 0
 
-            for rank, candidate in enumerate(candidates, start=1):
+            top_count = sum(
+                1 for c in candidates
+                if c.vote_count == highest_votes and highest_votes > 0
+            )
 
-                percentage = 0
+            is_tie = top_count > 1
+            previous_votes = None
+            current_rank = 0
 
-                if total_votes:
-                    percentage = round(
-                        (candidate.vote_count / total_votes) * 100,
-                        2,
-                    )
+            for index, candidate in enumerate(candidates, start=1):
+                if candidate.vote_count != previous_votes:
+                    current_rank = index
+
+                percentage = (
+                    round(candidate.vote_count * 100 / total_votes, 2)
+                    if total_votes else 0
+                )
 
                 performance.append({
                     "candidate_id": candidate.id,
@@ -289,9 +321,19 @@ class AnalyticsService:
                     "position": position.title,
                     "votes": candidate.vote_count,
                     "vote_percentage": percentage,
-                    "rank": rank,
-                    "is_winner": rank == 1,
+                    "rank": current_rank,
+                    "is_winner": (
+                        top_count == 1
+                        and candidate.vote_count == highest_votes
+                        and highest_votes > 0
+                    ),
+                    "is_tie": (
+                        is_tie
+                        and candidate.vote_count == highest_votes
+                    ),
                 })
+
+                previous_votes = candidate.vote_count
 
         return performance
     
@@ -302,26 +344,25 @@ class AnalyticsService:
             Vote.objects.filter(
                 candidate__position__election=election
             )
-            .exclude(voted_at__isnull=True)        # Ignore votes without timestamp
-            .annotate(hour=ExtractHour("voted_at"))
-            .values("hour")
-            .annotate(votes=Count("id"))
-            .order_by("hour")
+            .exclude(voted_at__isnull=True)
+            .values_list("voted_at", flat=True)
         )
 
-        # Create dictionary {hour: votes}
-        vote_map = {item["hour"]: item["votes"] for item in votes}
+        # Group timestamps using Django's configured local timezone.
+        # This avoids MySQL ExtractHour/CONVERT_TZ returning NULL.
+        vote_map = {hour: 0 for hour in range(24)}
 
-        # Return 24 hours (00:00–23:00)
-        hourly_data = []
+        for voted_at in votes.iterator(chunk_size=1000):
+            local_voted_at = timezone.localtime(voted_at)
+            vote_map[local_voted_at.hour] += 1
 
-        for hour in range(24):
-            hourly_data.append({
+        return [
+            {
                 "hour": f"{hour:02d}:00",
-                "votes": vote_map.get(hour, 0),
-            })
-
-        return hourly_data
+                "votes": vote_map[hour],
+            }
+            for hour in range(24)
+        ]
 
 
     @staticmethod
@@ -368,44 +409,129 @@ class AnalyticsService:
             })
 
         return result
-
+    
     @staticmethod
     def get_class_distribution(election):
+        """
+        Build vote distribution using applicable fields configured
+        in this election's registration form.
+
+        Supported grouping fields:
+        class, grade, section, department, division.
+        """
+
+        allowed_fields = {
+            "class": "Class",
+            "class_name": "Class",
+            "grade": "Grade",
+            "section": "Section",
+            "department": "Department",
+            "division": "Division",
+        }
+
+        # Get the registration form configured for this election.
+        registration_form = getattr(
+            election,
+            "registration_form",
+            None,
+        )
+
+        if not registration_form:
+            return {
+                "grouping_fields": [],
+                "distribution": [],
+            }
+
+        configured_fields = registration_form.fields.all()
+
+        grouping_fields = []
+
+        for field in configured_fields:
+            normalized_key = (
+                field.field_key or ""
+            ).strip().lower().replace(" ", "_")
+
+            normalized_label = (
+                field.label or ""
+            ).strip().lower().replace(" ", "_")
+
+            grouping_label = (
+                allowed_fields.get(normalized_key)
+                or allowed_fields.get(normalized_label)
+            )
+
+            if grouping_label:
+                grouping_fields.append({
+                    "key": field.field_key,
+                    "label": field.label or grouping_label,
+                })
+
+        if not grouping_fields:
+            return {
+                "grouping_fields": [],
+                "distribution": [],
+            }
+
+        votes = (
+            Vote.objects.filter(
+                candidate__position__election=election
+            )
+            .select_related("voter")
+            .prefetch_related(
+                "voter__voter_registrations__responses__field"
+            )
+        )
+
         distribution = {}
 
-        votes = Vote.objects.filter(
-            candidate__position__election=election
-        ).select_related("voter")
-
         for vote in votes:
-            registration = VoterRegistration.objects.filter(
-                election=election,
-                voter=vote.voter
-            ).first()
+            registration = (
+                VoterRegistration.objects.filter(
+                    election=election,
+                    voter=vote.voter,
+                )
+                .prefetch_related("responses__field")
+                .first()
+            )
 
             if not registration:
                 continue
 
             responses = {
-                r.field.field_key: r.value
-                for r in registration.responses.select_related("field")
+                response.field.field_key: response.value.strip()
+                for response in registration.responses.all()
             }
 
-            class_name = responses.get("class", "Unknown")
-            section = responses.get("section", "Unknown")
-
-            key = (class_name, section)
-            distribution[key] = distribution.get(key, 0) + 1
-
-        return [
-            {
-                "class": class_name,
-                "section": section,
-                "votes": count,
+            group_values = {
+                field["key"]: (
+                    responses.get(field["key"]) or "Not provided"
+                )
+                for field in grouping_fields
             }
-            for (class_name, section), count in sorted(distribution.items())
-        ]
 
+            group_key = tuple(
+                group_values[field["key"]]
+                for field in grouping_fields
+            )
+
+            if group_key not in distribution:
+                distribution[group_key] = {
+                    "groups": group_values,
+                    "votes": 0,
+                }
+
+            distribution[group_key]["votes"] += 1
+
+        return {
+            "grouping_fields": grouping_fields,
+            "distribution": sorted(
+                distribution.values(),
+                key=lambda item: tuple(
+                    str(value).lower()
+                    for value in item["groups"].values()
+                ),
+            ),
+        }
 
     @staticmethod
     def get_live_status(election):
@@ -471,8 +597,10 @@ class AnalyticsService:
         blockchain_blocks = BlockchainBlock.objects.filter(
             vote__candidate__position__election=election
         ).count()
-
-        blockchain_verified = blockchain_blocks == votes_cast
+        blockchain_verified = (
+            BlockchainValidator.verify_election(election)["blockchain_valid"]
+        )
+        # blockchain_verified = blockchain_blocks == votes_cast
 
         results_published = ElectionResult.objects.filter(
             election=election,

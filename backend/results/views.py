@@ -1,4 +1,6 @@
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
+from django.db import transaction
+from django.utils import timezone
 
 # Create your views here.
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
@@ -21,32 +23,22 @@ from drf_spectacular.utils import extend_schema
     description="Retrieve the result for a specific position.",
     tags=["Results"],
 )
-class PositionResultView(APIView):
 
+class PositionResultView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, position_id):
-
         position = get_object_or_404(
             Position,
             id=position_id,
         )
 
-        ranking = ResultService.position_candidate_ranking(position)
-
-        serializer = CandidateRankingSerializer(
-            ranking,
-            many=True,
+        result = ResultService.position_result(
+            position.id,
+            user=request.user,
         )
 
-        return Response({
-            "success": True,
-            "position": position.title,
-            "total_candidates": len(ranking),
-            "tie": ResultService.detect_tie(position),
-            "ranking": serializer.data,
-        })
-
+        return Response(result)
 
 @extend_schema(
     summary="Get Election Result",
@@ -79,6 +71,10 @@ class ElectionResultView(APIView):
         )
 
         return Response({
+            **ResultService.election_result(
+            election_id,
+                user=request.user,
+            ),
             "success": True,
             "election": election.title,
             "status": election.status,
@@ -231,6 +227,19 @@ class PublishElectionResultsView(APIView):
             election=election
         )
 
+        with transaction.atomic():
+            results.update(is_published=True)
+
+            election.is_result_published = True
+            election.result_published_at = timezone.now()
+
+            election.save(
+                update_fields=[
+                    "is_result_published",
+                    "result_published_at",
+                ]
+            )
+
         if not results.exists():
             return Response(
                 {
@@ -251,4 +260,5 @@ class PublishElectionResultsView(APIView):
         return Response({
             "success": True,
             "message": "Election results published successfully.",
+            "timestamp": timezone.now(),
         })

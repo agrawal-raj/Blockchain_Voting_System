@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 
 import publicVoterRegistrationService
     from "../../services/publicVoterRegistrationService";
-import { Link } from "react-router-dom";
+
+import { Link, useSearchParams } from "react-router-dom";
 
 const VoterRegistrationPage = () => {
 
@@ -30,10 +31,21 @@ const VoterRegistrationPage = () => {
     const [success, setSuccess] =
         useState(null);
 
+    const [searchParams] = useSearchParams();
+
+    const linkedFormId = searchParams.get("form");
 
     useEffect(() => {
-        loadAvailableForms();
-    }, []);
+        if (linkedFormId) {
+            setSelectedFormId(linkedFormId);
+            setLoading(false);
+            loadForm(linkedFormId);
+        } else {
+            setForm(null);
+            setResponses({});
+            loadAvailableForms();
+        }
+    }, [linkedFormId]);
 
 
     const loadAvailableForms = async () => {
@@ -768,7 +780,7 @@ const VoterRegistrationPage = () => {
                                 elections...
                             </div>
 
-                        ) : forms.length === 0 ? (
+                        ) : !linkedFormId && forms.length === 0 ? (
 
                             <div
                                 className="
@@ -804,28 +816,28 @@ const VoterRegistrationPage = () => {
                         ) : (
 
                             <>
+                                {!linkedFormId && (
+                                    <div className="mb-6">
 
-                                <div className="mb-6">
-
-                                    <label
-                                        className="
+                                        <label
+                                            className="
                                             block
                                             text-sm
                                             font-medium
                                             text-gray-700
                                         "
-                                    >
-                                        Select Election
-                                    </label>
+                                        >
+                                            Select Election
+                                        </label>
 
-                                    <select
-                                        value={
-                                            selectedFormId
-                                        }
-                                        onChange={
-                                            handleFormSelection
-                                        }
-                                        className="
+                                        <select
+                                            value={
+                                                selectedFormId
+                                            }
+                                            onChange={
+                                                handleFormSelection
+                                            }
+                                            className="
                                             mt-1
                                             w-full
                                             rounded-lg
@@ -834,56 +846,58 @@ const VoterRegistrationPage = () => {
                                             px-3
                                             py-2
                                         "
-                                    >
+                                        >
 
-                                        <option value="">
-                                            Select an
-                                            election
-                                        </option>
+                                            <option value="">
+                                                Select an
+                                                election
+                                            </option>
 
-                                        {forms.map(
-                                            (item) => (
+                                            {forms.map(
+                                                (item) => (
 
-                                                <option
-                                                    key={
-                                                        item.id
-                                                    }
-                                                    value={
-                                                        item.id
-                                                    }
-                                                >
-                                                    {
-                                                        item
-                                                            .election_title
-                                                    }
-                                                    {" — "}
-                                                    {
-                                                        item
-                                                            .organization_name
-                                                    }
-                                                </option>
-                                            )
-                                        )}
+                                                    <option
+                                                        key={
+                                                            item.id
+                                                        }
+                                                        value={
+                                                            item.id
+                                                        }
+                                                    >
+                                                        {
+                                                            item
+                                                                .election_title
+                                                        }
+                                                        {" — "}
+                                                        {
+                                                            item
+                                                                .organization_name
+                                                        }
+                                                    </option>
+                                                )
+                                            )}
 
-                                    </select>
+                                        </select>
 
-                                </div>
-
+                                    </div>
+                                )}
 
                                 {formLoading && (
 
                                     <div
                                         className="
-                                            py-8
-                                            text-center
-                                            text-gray-500
-                                        "
+                                    py-8
+                                    text-center
+                                    text-gray-500
+                                    "
                                     >
                                         Loading
                                         registration
                                         form...
                                     </div>
                                 )}
+
+
 
 
                                 {!formLoading && form && (
@@ -1059,9 +1073,12 @@ const VoterRegistrationPage = () => {
                                         </button>
 
                                     </form>
+
                                 )}
 
+
                             </>
+
                         )}
 
                     </div>

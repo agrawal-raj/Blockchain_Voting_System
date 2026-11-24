@@ -44,7 +44,7 @@ const resultService = {
 
     async publishResults(id) {
     const response = await api.post(
-        `/elections/${id}/publish-results/`
+        `/results/elections/${id}/publish/`
     );
 
     return response.data;

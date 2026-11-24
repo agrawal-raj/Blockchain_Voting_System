@@ -1,8 +1,6 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 
 import Login from "../pages/auth/Login";
-import Register from "../pages/auth/Register";
-import VerifyOTP from "../pages/auth/VerifyOTP";
 
 import AdminDashboard from "../pages/admin/Dashboard";
 import VoterDashboard from "../pages/voter/Dashboard";
@@ -94,11 +92,6 @@ export default function AppRoutes() {
             />
 
             <Route
-                path="/register"
-                element={<Register />}
-            />
-
-            <Route
                 path="/register-to-vote"
                 element={<PublicVoterRegistrationPage />}
             />
@@ -106,11 +99,6 @@ export default function AppRoutes() {
             <Route
                 path="/activate-voter-account"
                 element={<VoterAccountActivationPage />}
-            />
-
-            <Route
-                path="/verify-otp"
-                element={<VerifyOTP />}
             />
 
 
@@ -314,7 +302,7 @@ export default function AppRoutes() {
             ===================================================== */}
 
             <Route
-                path="/voter/vote/:positionId"
+                path="/voter/vote/:electionId/:positionId"
                 element={
                     <ProtectedRoute roles={["VOTER"]}>
                         <VotePage />

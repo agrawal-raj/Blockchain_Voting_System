@@ -32,6 +32,9 @@ import electionService
 import candidateNominationService
     from "../../../services/candidateNominationService";
 
+import CandidateEligibilityManager
+    from "../../../components/candidates/CandidateEligibilityManager";
+
 
 const STATUS_OPTIONS = [
     {
@@ -85,6 +88,17 @@ const getErrorMessage = (
         || error.response?.data?.detail
         || fallback
     );
+};
+
+
+const toDateTimeLocal = (value) => {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    const localDate = new Date(
+        date.getTime() - date.getTimezoneOffset() * 60000
+    );
+    return localDate.toISOString().slice(0, 16);
 };
 
 
@@ -199,6 +213,352 @@ export default function CandidateNominationPage() {
         rejectionReason,
         setRejectionReason,
     ] = useState("");
+
+
+    /*
+     * ============================================================
+     * NOMINATION FORM MANAGEMENT STATE
+     * ============================================================
+     */
+
+    const [
+        formManagementOpen,
+        setFormManagementOpen,
+    ] = useState(false);
+
+    const [
+        nominationForms,
+        setNominationForms,
+    ] = useState([]);
+
+    const [
+        formLoading,
+        setFormLoading,
+    ] = useState(false);
+
+    const [
+        formSaving,
+        setFormSaving,
+    ] = useState(false);
+
+    const [
+        editingFormId,
+        setEditingFormId,
+    ] = useState(null);
+
+    const [
+        formData,
+        setFormData,
+    ] = useState({
+        election: "",
+        title: "Candidate Nomination Form",
+        description: "",
+        nomination_open: "",
+        nomination_close: "",
+        fields: [],
+    });
+
+
+    const loadNominationForms = async () => {
+
+        try {
+
+            setFormLoading(true);
+
+            const data =
+                await candidateNominationService
+                    .getForms();
+
+            setNominationForms(
+                Array.isArray(data) ? data : []
+            );
+
+        }
+        catch (error) {
+
+            console.error(
+                "Failed to load nomination forms:",
+                error
+            );
+
+            toast.error(
+                getErrorMessage(
+                    error,
+                    "Unable to load nomination forms."
+                )
+            );
+
+        }
+        finally {
+
+            setFormLoading(false);
+
+        }
+
+    };
+
+
+    const openFormManagement = async () => {
+
+        resetNominationForm();
+        setFormManagementOpen(true);
+        await loadNominationForms();
+
+    };
+
+
+    const resetNominationForm = () => {
+
+        setEditingFormId(null);
+
+        setFormData({
+            election: selectedElectionId || "",
+            title: "Candidate Nomination Form",
+            description: "",
+            nomination_open: "",
+            nomination_close: "",
+            fields: [],
+        });
+
+    };
+
+
+    const updateFormData = (key, value) => {
+
+        setFormData((current) => ({
+            ...current,
+            [key]: value,
+        }));
+
+    };
+
+
+    const addNominationField = () => {
+
+        setFormData((current) => ({
+            ...current,
+            fields: [
+                ...current.fields,
+                {
+                    field_key: `field_${current.fields.length + 1}`,
+                    label: "",
+                    field_type: "TEXT",
+                    is_required: false,
+                    display_order: current.fields.length + 1,
+                },
+            ],
+        }));
+
+    };
+
+
+    const updateNominationField = (index, key, value) => {
+
+        setFormData((current) => ({
+            ...current,
+            fields: current.fields.map((field, fieldIndex) =>
+                fieldIndex === index
+                    ? { ...field, [key]: value }
+                    : field
+            ),
+        }));
+
+    };
+
+
+    const removeNominationField = (index) => {
+
+        setFormData((current) => ({
+            ...current,
+            fields: current.fields
+                .filter((_, fieldIndex) => fieldIndex !== index)
+                .map((field, fieldIndex) => ({
+                    ...field,
+                    display_order: fieldIndex + 1,
+                })),
+        }));
+
+    };
+
+
+    const editNominationForm = async (id) => {
+        try {
+            setFormSaving(true);
+            const form = await candidateNominationService.getForm(id);
+
+            setEditingFormId(id);
+            setFormData({
+                election: form.election || "",
+                title: form.title || "",
+                description: form.description || "",
+                nomination_open: toDateTimeLocal(form.nomination_open),
+                nomination_close: toDateTimeLocal(form.nomination_close),
+                fields: Array.isArray(form.fields)
+                    ? form.fields.map((field, index) => ({
+                        field_key: field.field_key || `field_${index + 1}`,
+                        label: field.label || "",
+                        field_type: field.field_type || "TEXT",
+                        is_required: Boolean(field.is_required),
+                        display_order: field.display_order || index + 1,
+                    }))
+                    : [],
+            });
+        } catch (error) {
+            console.error("Load nomination form for editing error:", error);
+            toast.error(
+                getErrorMessage(error, "Unable to load nomination form for editing.")
+            );
+        } finally {
+            setFormSaving(false);
+        }
+    };
+
+
+    const createNominationForm = async () => {
+
+        if (!formData.election) {
+            toast.error("Please select an election.");
+            return;
+        }
+
+        if (!formData.title.trim()) {
+            toast.error("Form title is required.");
+            return;
+        }
+
+        const invalidField = formData.fields.find(
+            (field) => !field.field_key.trim() || !field.label.trim()
+        );
+
+        if (invalidField) {
+            toast.error("Each nomination field needs a key and label.");
+            return;
+        }
+
+        try {
+
+            setFormSaving(true);
+
+            const payload = {
+                election: formData.election,
+                title: formData.title.trim(),
+                description: formData.description.trim(),
+                nomination_open: formData.nomination_open
+                    ? new Date(formData.nomination_open).toISOString()
+                    : null,
+                nomination_close: formData.nomination_close
+                    ? new Date(formData.nomination_close).toISOString()
+                    : null,
+                fields: formData.fields,
+            };
+
+            if (editingFormId) {
+                await candidateNominationService.updateForm(editingFormId, payload);
+                toast.success("Candidate nomination form updated successfully.");
+            } else {
+                await candidateNominationService.createForm(payload);
+                toast.success("Candidate nomination form created successfully.");
+            }
+
+            await loadNominationForms();
+            resetNominationForm();
+
+        }
+        catch (error) {
+
+            console.error(
+                "Save nomination form error:",
+                error
+            );
+
+            toast.error(
+                getErrorMessage(
+                    error,
+                    "Unable to save nomination form."
+                )
+            );
+
+        }
+        finally {
+
+            setFormSaving(false);
+
+        }
+
+    };
+
+
+    const publishNominationForm = async (id) => {
+
+        try {
+
+            setFormSaving(true);
+
+            await candidateNominationService
+                .publishForm(id);
+
+            toast.success("Nomination form published successfully.");
+            await loadNominationForms();
+
+        }
+        catch (error) {
+
+            console.error(
+                "Publish nomination form error:",
+                error
+            );
+
+            toast.error(
+                getErrorMessage(
+                    error,
+                    "Unable to publish nomination form."
+                )
+            );
+
+        }
+        finally {
+
+            setFormSaving(false);
+
+        }
+
+    };
+
+
+    const closeNominationForm = async (id) => {
+
+        try {
+
+            setFormSaving(true);
+            await candidateNominationService
+                .closeForm(id);
+
+            toast.success("Nomination form closed successfully.");
+            await loadNominationForms();
+
+        }
+        catch (error) {
+
+            console.error(
+                "Close nomination form error:",
+                error
+            );
+
+            toast.error(
+                getErrorMessage(
+                    error,
+                    "Unable to close nomination form."
+                )
+            );
+
+        }
+        finally {
+
+            setFormSaving(false);
+
+        }
+
+    };
 
 
     /*
@@ -943,6 +1303,16 @@ export default function CandidateNominationPage() {
             />
 
 
+            <div className="flex justify-end mb-6">
+                <Button
+                    type="button"
+                    onClick={openFormManagement}
+                >
+                    Manage Nomination Forms
+                </Button>
+            </div>
+
+
             {/* =====================================================
                 SUMMARY
             ===================================================== */}
@@ -1271,6 +1641,207 @@ export default function CandidateNominationPage() {
                 }
 
             </Card>
+
+
+            {/* =====================================================
+                NOMINATION FORM MANAGEMENT MODAL
+            ===================================================== */}
+
+            <Modal
+                open={formManagementOpen}
+                title="Candidate Nomination Forms"
+                onClose={() => {
+                    if (!formSaving) {
+                        setFormManagementOpen(false);
+                        resetNominationForm();
+                    }
+                }}
+            >
+                <div className="space-y-6">
+
+                    <div className="border rounded-lg p-4 bg-gray-50">
+                        <h3 className="font-semibold text-gray-900 mb-4">
+                            {editingFormId ? "Edit Nomination Form" : "Create Nomination Form"}
+                        </h3>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Election</label>
+                                <select
+                                    value={formData.election}
+                                    onChange={(event) => updateFormData("election", event.target.value)}
+                                    className="w-full border rounded-lg px-3 py-2 bg-white"
+                                >
+                                    <option value="">Select Election</option>
+                                    {elections.map((election) => (
+                                        <option key={election.id} value={election.id}>
+                                            {election.title}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Form Title</label>
+                                <input
+                                    value={formData.title}
+                                    onChange={(event) => updateFormData("title", event.target.value)}
+                                    className="w-full border rounded-lg px-3 py-2"
+                                    placeholder="Candidate Nomination Form"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Nomination Opens</label>
+                                <input
+                                    type="datetime-local"
+                                    value={formData.nomination_open}
+                                    onChange={(event) => updateFormData("nomination_open", event.target.value)}
+                                    className="w-full border rounded-lg px-3 py-2"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Nomination Closes</label>
+                                <input
+                                    type="datetime-local"
+                                    value={formData.nomination_close}
+                                    onChange={(event) => updateFormData("nomination_close", event.target.value)}
+                                    className="w-full border rounded-lg px-3 py-2"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="mt-4">
+                            <label className="block text-sm font-medium mb-2">Description</label>
+                            <textarea
+                                rows="3"
+                                value={formData.description}
+                                onChange={(event) => updateFormData("description", event.target.value)}
+                                className="w-full border rounded-lg px-3 py-2"
+                                placeholder="Explain the nomination process and requirements."
+                            />
+                        </div>
+
+                        <div className="mt-6">
+                            <div className="flex items-center justify-between mb-3">
+                                <h4 className="font-medium text-gray-900">Dynamic Nomination Fields</h4>
+                                <Button type="button" onClick={addNominationField}>
+                                    Add Field
+                                </Button>
+                            </div>
+
+                            <div className="space-y-3">
+                                {formData.fields.map((field, index) => (
+                                    <div key={index} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end bg-white border rounded-lg p-3">
+                                        <div className="md:col-span-3">
+                                            <label className="block text-xs font-medium mb-1">Field Key</label>
+                                            <input
+                                                value={field.field_key}
+                                                onChange={(event) => updateNominationField(index, "field_key", event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
+                                                className="w-full border rounded px-2 py-2"
+                                            />
+                                        </div>
+                                        <div className="md:col-span-3">
+                                            <label className="block text-xs font-medium mb-1">Label</label>
+                                            <input
+                                                value={field.label}
+                                                onChange={(event) => updateNominationField(index, "label", event.target.value)}
+                                                className="w-full border rounded px-2 py-2"
+                                                placeholder="Field label"
+                                            />
+                                        </div>
+                                        <div className="md:col-span-3">
+                                            <label className="block text-xs font-medium mb-1">Type</label>
+                                            <select
+                                                value={field.field_type}
+                                                onChange={(event) => updateNominationField(index, "field_type", event.target.value)}
+                                                className="w-full border rounded px-2 py-2 bg-white"
+                                            >
+                                                {['TEXT','TEXTAREA','NUMBER','EMAIL','PHONE','DATE','FILE','IMAGE','BOOLEAN'].map((type) => (
+                                                    <option key={type} value={type}>{type}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <label className="md:col-span-2 flex items-center gap-2 pb-2 text-sm">
+                                            <input
+                                                type="checkbox"
+                                                checked={field.is_required}
+                                                onChange={(event) => updateNominationField(index, "is_required", event.target.checked)}
+                                            />
+                                            Required
+                                        </label>
+                                        <Button
+                                            type="button"
+                                            onClick={() => removeNominationField(index)}
+                                            className="md:col-span-1"
+                                        >
+                                            Remove
+                                        </Button>
+                                    </div>
+                                ))}
+
+                                {formData.fields.length === 0 && (
+                                    <p className="text-sm text-gray-500">No dynamic fields added. You can still create the form.</p>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="flex justify-end gap-3 mt-6">
+                            <Button type="button" disabled={formSaving} onClick={resetNominationForm}>
+                                {editingFormId ? "Cancel Edit" : "Clear"}
+                            </Button>
+                            <Button type="button" disabled={formSaving} onClick={createNominationForm}>
+                                {formSaving ? "Saving..." : editingFormId ? "Save Changes" : "Create Form"}
+                            </Button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 className="font-semibold text-gray-900 mb-3">Existing Forms</h3>
+                        {formLoading ? (
+                            <p className="text-sm text-gray-500">Loading nomination forms...</p>
+                        ) : nominationForms.length === 0 ? (
+                            <p className="text-sm text-gray-500">No nomination forms have been created yet.</p>
+                        ) : (
+                            <div className="space-y-3">
+                                {nominationForms.map((form) => (
+                                    <div key={form.id} className="border rounded-lg p-4">
+                                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                                            <div>
+                                                <div className="font-medium">{form.title}</div>
+                                                <div className="text-sm text-gray-500">
+                                                    {form.election_title || elections.find((e) => e.id === form.election)?.title || "Election"}
+                                                </div>
+                                                <div className="text-xs text-gray-500 mt-1">
+                                                    {form.fields?.length || 0} field(s) · {form.status}
+                                                </div>
+                                            </div>
+                                            <div className="flex gap-2 flex-wrap">
+                                                {form.status === "DRAFT" && (
+                                                    <Button type="button" disabled={formSaving} onClick={() => editNominationForm(form.id)}>
+                                                        Edit
+                                                    </Button>
+                                                )}
+                                                {form.status === "DRAFT" && (
+                                                    <Button type="button" disabled={formSaving} onClick={() => publishNominationForm(form.id)}>
+                                                        Publish
+                                                    </Button>
+                                                )}
+                                                {form.status === "PUBLISHED" && (
+                                                    <Button type="button" disabled={formSaving} onClick={() => closeNominationForm(form.id)}>
+                                                        Close
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </Modal>
 
 
             {/* =====================================================
@@ -1726,6 +2297,13 @@ export default function CandidateNominationPage() {
 
             </Modal>
 
+
+
+            {selectedElectionId && (
+                <CandidateEligibilityManager
+                    electionId={selectedElectionId}
+                />
+            )}
 
             {/* =====================================================
                 REJECTION MODAL

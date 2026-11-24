@@ -1,200 +1,125 @@
-import BarChart from "../charts/BarChart";
 
+import BarChart from "../charts/BarChart";
 
 export default function ClassDistributionSection({
     classDistribution,
 }) {
-
-    const distribution = Array.isArray(classDistribution)
-        ? classDistribution
+    const groupingFields = Array.isArray(
+        classDistribution?.grouping_fields
+    )
+        ? classDistribution.grouping_fields
         : [];
 
+    const distribution = Array.isArray(
+        classDistribution?.distribution
+    )
+        ? classDistribution.distribution
+        : [];
+
+    // Hide this section when the election has no applicable
+    // registration grouping fields or distribution data.
+    if (!groupingFields.length || !distribution.length) {
+        return null;
+    }
+
+    const getGroupLabel = (item) => {
+        return groupingFields
+            .map((field) => {
+                const value =
+                    item.groups?.[field.key] || "Not provided";
+
+                return `${field.label}: ${value}`;
+            })
+            .join(" | ");
+    };
 
     return (
-
         <div className="mt-8">
 
-
-            {/* ================================================= */}
-            {/* SECTION TITLE                                     */}
-            {/* ================================================= */}
-
             <h2 className="text-xl font-semibold mb-4">
-
-                Class & Section Distribution
-
+                {groupingFields.map((field) => field.label).join(" & ")}
+                {" "}Distribution
             </h2>
 
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
 
-            {
-                distribution.length > 0 ? (
+                {/* Distribution Chart */}
+                <div className="bg-white shadow rounded p-6">
 
-                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                    <BarChart
+                        title="Votes by Registration Group"
+                        labels={distribution.map(getGroupLabel)}
+                        values={distribution.map(
+                            (item) => item.votes ?? 0
+                        )}
+                    />
 
+                </div>
 
-                        {/* ================================================= */}
-                        {/* DISTRIBUTION CHART                                */}
-                        {/* ================================================= */}
+                {/* Distribution Details */}
+                <div className="bg-white shadow rounded p-6">
 
-                        <div className="bg-white shadow rounded p-6">
+                    <h3 className="text-lg font-semibold mb-6">
+                        Participation by Group
+                    </h3>
 
+                    <div className="overflow-x-auto">
 
-                            <BarChart
+                        <table className="w-full">
 
-                                title="Votes by Class & Section"
+                            <thead>
+                                <tr className="border-b text-left">
 
-                                labels={
-                                    distribution.map(
-                                        (item) => {
+                                    {groupingFields.map((field) => (
+                                        <th
+                                            key={field.key}
+                                            className="py-3 px-3"
+                                        >
+                                            {field.label}
+                                        </th>
+                                    ))}
 
-                                            const className =
-                                                item.class_name ||
-                                                "Unknown Class";
+                                    <th className="py-3 px-3 text-right">
+                                        Votes
+                                    </th>
 
-                                            const section =
-                                                item.section ||
-                                                "Unknown Section";
+                                </tr>
+                            </thead>
 
-                                            return `${className} - ${section}`;
+                            <tbody>
 
-                                        }
-                                    )
-                                }
+                                {distribution.map((item, index) => (
+                                    <tr
+                                        key={index}
+                                        className="border-b last:border-b-0"
+                                    >
 
-                                values={
-                                    distribution.map(
-                                        (item) =>
-                                            item.votes ?? 0
-                                    )
-                                }
+                                        {groupingFields.map((field) => (
+                                            <td
+                                                key={field.key}
+                                                className="py-4 px-3"
+                                            >
+                                                {item.groups?.[field.key] || "Not provided"}
+                                            </td>
+                                        ))}
 
-                            />
+                                        <td className="py-4 px-3 text-right font-semibold">
+                                            {item.votes ?? 0}
+                                        </td>
 
+                                    </tr>
+                                ))}
 
-                        </div>
+                            </tbody>
 
-
-                        {/* ================================================= */}
-                        {/* DISTRIBUTION DETAILS                              */}
-                        {/* ================================================= */}
-
-                        <div className="bg-white shadow rounded p-6">
-
-
-                            <h3 className="text-lg font-semibold mb-6">
-
-                                Class Participation
-
-                            </h3>
-
-
-                            <div className="overflow-x-auto">
-
-
-                                <table className="w-full">
-
-
-                                    <thead>
-
-                                        <tr className="border-b text-left">
-
-                                            <th className="py-3 px-3">
-
-                                                Class
-
-                                            </th>
-
-                                            <th className="py-3 px-3">
-
-                                                Section
-
-                                            </th>
-
-                                            <th className="py-3 px-3 text-right">
-
-                                                Votes
-
-                                            </th>
-
-                                        </tr>
-
-                                    </thead>
-
-
-                                    <tbody>
-
-                                        {
-                                            distribution.map(
-                                                (item, index) => (
-
-                                                    <tr
-                                                        key={`${item.class_name}-${item.section}-${index}`}
-                                                        className="border-b last:border-b-0"
-                                                    >
-
-                                                        <td className="py-4 px-3 font-medium">
-
-                                                            {
-                                                                item.class_name ||
-                                                                "Unknown"
-                                                            }
-
-                                                        </td>
-
-
-                                                        <td className="py-4 px-3">
-
-                                                            {
-                                                                item.section ||
-                                                                "Unknown"
-                                                            }
-
-                                                        </td>
-
-
-                                                        <td className="py-4 px-3 text-right font-semibold">
-
-                                                            {
-                                                                item.votes ?? 0
-                                                            }
-
-                                                        </td>
-
-
-                                                    </tr>
-
-                                                )
-                                            )
-                                        }
-
-                                    </tbody>
-
-
-                                </table>
-
-
-                            </div>
-
-
-                        </div>
-
+                        </table>
 
                     </div>
 
-                ) : (
+                </div>
 
-                    <div className="bg-white shadow rounded p-6 text-gray-500">
-
-                        No class or section distribution data available for this election.
-
-                    </div>
-
-                )
-            }
-
+            </div>
 
         </div>
-
     );
-
 }

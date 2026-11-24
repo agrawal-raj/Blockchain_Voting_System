@@ -1,4 +1,4 @@
-import LineChart from "../charts/LineChart";
+import BarChart from "../charts/BarChart";
 
 
 export default function HourlyVotingActivitySection({
@@ -59,7 +59,7 @@ export default function HourlyVotingActivitySection({
                         <div className="bg-white shadow rounded p-6 xl:col-span-2">
 
 
-                            <LineChart
+                            <BarChart
 
                                 title="Votes Cast by Hour"
 

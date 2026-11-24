@@ -24,9 +24,13 @@ class ElectionResult(BaseModel):
 
     winner = models.ForeignKey(
         Candidate,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name="won_results",
+        null=True,
+        blank=True,
     )
+
+    is_tie = models.BooleanField(default=False)
 
     total_votes_cast = models.PositiveIntegerField(default=0)
 

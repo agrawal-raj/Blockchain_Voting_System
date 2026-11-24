@@ -1,242 +1,98 @@
 import { useLocation, useNavigate } from "react-router-dom";
-
 import Button from "../../../components/common/Button";
 
-
 export default function VoteSuccess() {
-
     const { state } = useLocation();
-
     const navigate = useNavigate();
 
-
-    /*
-     * Hooks are intentionally called before any
-     * conditional return.
-     */
-
-
-    if (!state) {
-
+    if (!state?.vote) {
         return (
-
-            <div className="max-w-3xl mx-auto mt-20 px-6">
-
-                <div className="bg-white rounded-xl shadow-lg p-8 text-center">
-
-
-                    <div className="text-5xl mb-4">
-
+            <div className="mx-auto mt-12 max-w-xl px-4">
+                <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+                    <div className="mb-4 text-4xl" aria-hidden="true">
                         ⚠️
-
                     </div>
-
-
-                    <h2 className="text-2xl font-bold">
-
-                        Invalid Access
-
-                    </h2>
-
-
-                    <p className="text-gray-500 mt-2">
-
-                        This page can only be accessed after
-                        successfully submitting a vote.
-
+                    <h1 className="text-2xl font-bold text-gray-900">
+                        Confirmation unavailable
+                    </h1>
+                    <p className="mt-3 text-gray-600">
+                        This page is normally shown after a successful vote.
+                        Please check Vote History before attempting to vote again.
                     </p>
-
-
-                    <Button
-
-                        className="mt-5"
-
-                        onClick={() =>
-                            navigate(
-                                "/voter/dashboard"
-                            )
-                        }
-
-                    >
-
-                        Go to Dashboard
-
-                    </Button>
-
+                    <div className="mt-6">
+                        <Button onClick={() => navigate("/voter/vote-history")}>
+                            View Vote History
+                        </Button>
+                    </div>
                 </div>
-
             </div>
-
         );
-
     }
 
-
-    const {
-        vote,
-        candidate,
-    } = state;
-
+    const { vote } = state;
 
     return (
-
-        <div className="max-w-3xl mx-auto mt-10 px-6">
-
-            <div className="bg-white rounded-xl shadow-lg p-8">
-
-
-                {/* Success Header */}
-
+        <main className="mx-auto mt-10 max-w-2xl px-4 pb-10">
+            <section
+                className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-10"
+                aria-labelledby="vote-success-title"
+            >
                 <div className="text-center">
-
-                    <div className="text-6xl text-green-600">
-
-                        ✅
-
+                    <div
+                        className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-3xl text-green-700"
+                        aria-hidden="true"
+                    >
+                        ✓
                     </div>
 
-
-                    <h1 className="text-3xl font-bold mt-4">
-
-                        Vote Submitted Successfully
-
+                    <h1
+                        id="vote-success-title"
+                        className="mt-5 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl"
+                    >
+                        Vote submitted successfully
                     </h1>
 
+                    <p className="mx-auto mt-3 max-w-lg text-gray-600">
+                        Your vote was accepted by the voting system.
+                        Keep this confirmation for your records.
+                    </p>
+                </div>
 
-                    <p className="text-gray-500 mt-2">
-
-                        Your vote has been securely recorded
-                        on the blockchain.
-
+                <div className="mt-8 rounded-xl bg-gray-50 p-5">
+                    <p className="text-sm font-medium text-gray-500">
+                        Confirmation reference
+                    </p>
+                    <p className="mt-1 break-all font-mono text-sm text-gray-900">
+                        {vote.vote_id || vote.id || "Reference not provided"}
                     </p>
 
+                    {vote.message && (
+                        <p className="mt-3 text-sm text-gray-600">
+                            {vote.message}
+                        </p>
+                    )}
                 </div>
 
-
-                {/* Vote Information */}
-
-                <div className="mt-8 space-y-5">
-
-
-                    <div>
-
-                        <strong>
-                            Candidate
-                        </strong>
-
-                        <p className="mt-1 text-gray-700">
-
-                            {
-                                candidate?.full_name ??
-                                "-"
-                            }
-
-                        </p>
-
-                    </div>
-
-
-                    <div>
-
-                        <strong>
-                            Block Number
-                        </strong>
-
-                        <p className="mt-1 text-gray-700">
-
-                            {
-                                vote?.block_number ??
-                                "-"
-                            }
-
-                        </p>
-
-                    </div>
-
-
-                    <div>
-
-                        <strong>
-                            Block Hash
-                        </strong>
-
-                        <p className="mt-1 break-all text-sm text-gray-700">
-
-                            {
-                                vote?.block_hash ??
-                                "-"
-                            }
-
-                        </p>
-
-                    </div>
-
-
-                    <div>
-
-                        <strong>
-                            Message
-                        </strong>
-
-                        <p className="mt-1 text-gray-700">
-
-                            {
-                                vote?.message ??
-                                "Vote cast successfully."
-                            }
-
-                        </p>
-
-                    </div>
-
-
-                </div>
-
-
-                {/* Actions */}
-
-                <div className="mt-8 flex justify-center gap-3">
-
-
-                    <Button
-
-                        onClick={() =>
-                            navigate(
-                                "/voter/dashboard"
-                            )
-                        }
-
-                    >
-
+                <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+                    <Button onClick={() => navigate("/voter/dashboard")}>
                         Back to Dashboard
-
                     </Button>
-
 
                     <Button
-
                         variant="secondary"
-
-                        onClick={() =>
-                            navigate(
-                                "/voter/elections"
-                            )
-                        }
-
+                        onClick={() => navigate("/voter/elections")}
                     >
-
                         Available Elections
-
                     </Button>
 
-
+                    <Button
+                        variant="secondary"
+                        onClick={() => navigate("/voter/vote-history")}
+                    >
+                        Vote History
+                    </Button>
                 </div>
-
-
-            </div>
-
-        </div>
-
+            </section>
+        </main>
     );
-
 }

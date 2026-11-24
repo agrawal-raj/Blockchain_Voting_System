@@ -11,12 +11,17 @@ from .serializers import( EligibilityRuleSerializer, ElectionEligibilitySerializ
                         EligibilityEvaluationResultSerializer, RegistrationFormSerializer,
                             VoterRegistrationListSerializer, VoterRegistrationSerializer, 
                             OfficialVoterDatasetSerializer, VerificationSummarySerializer,
-                            VoterAccountActivationSerializer, VoterRegistrationStatusSerializer,
+                            VoterAccountActivationSerializer, VoterActivationTokenValidationSerializer, VoterActivationResendSerializer, VoterRegistrationStatusSerializer,
                             PublicRegistrationFormListSerializer)
 from .services import (EligibilityEvaluationService, RegistrationFormService,
                         VerificationManagementService, VoterRegistrationService,
-                        OfficialVoterDatasetService, DatasetProcessingService, VoterAccountActivationService)
+                        OfficialVoterDatasetService, DatasetProcessingService, VoterAccountActivationService, VoterActivationTokenService)
 from elections.models import Election
+
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class IsAdminUser:
 
@@ -1445,66 +1450,44 @@ class EligibilityRuleDetailView(APIView):
 
 
 class VoterAccountActivationView(APIView):
-
     permission_classes = []
 
     def post(self, request):
-
-        serializer = (
-            VoterAccountActivationSerializer(
-                data=request.data
-            )
-        )
-
-        serializer.is_valid(
-            raise_exception=True
-        )
-
-        registration = (
-            serializer.validated_data[
-                "registration"
-            ]
-        )
-
-        responses = (
-            serializer.validated_data[
-                "responses"
-            ]
-        )
+        serializer = VoterAccountActivationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
         try:
-
-            user = (
-                VoterAccountActivationService
-                .activate_account(
-                    registration=registration,
-                    responses=responses,
-                    email=serializer.validated_data[
-                        "email"
-                    ],
-                    password=serializer.validated_data[
-                        "password"
-                    ],
-                )
+            user, registration = VoterActivationTokenService.activate_with_token(
+                raw_token=serializer.validated_data["token"],
+                password=serializer.validated_data["password"],
+            )
+        except Exception as exc:
+            logger.exception(
+                "Voter account activation failed."
             )
 
-        except ValueError as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, ValueError)
+                else "Activation link is invalid or unavailable."
+            )
 
             return Response(
-                {
-                    "success": False,
-                    "message": str(exc),
-                },
+                {"success": False, "message": message},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # except Exception as exc:
+        #     # Do not expose database/token internals to a public endpoint.
+        #     message = str(exc) if isinstance(exc, ValueError) else "Activation link is invalid or unavailable."
+        #     return Response(
+        #         {"success": False, "message": message},
+        #         status=status.HTTP_400_BAD_REQUEST,
+        #     )
 
         return Response(
             {
                 "success": True,
-                "message": (
-                    "Voter account activated "
-                    "successfully."
-                ),
+                "message": "Voter account activated successfully.",
                 "user": {
                     "id": str(user.id),
                     "email": user.email,
@@ -1512,15 +1495,68 @@ class VoterAccountActivationView(APIView):
                     "last_name": user.last_name,
                     "role": user.role,
                 },
-                "registration_id": str(
-                    registration.id
-                ),
-                "election_id": str(
-                    registration.election_id
-                ),
+                "registration_id": str(registration.id),
+                "election_id": str(registration.election_id),
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class VoterActivationTokenValidationView(APIView):
+    permission_classes = []
+
+    def post(self, request):
+        serializer = VoterActivationTokenValidationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            token = VoterActivationTokenService.validate_token(
+                serializer.validated_data["token"]
+            )
+        except ValueError as exc:
+            return Response(
+                {"valid": False, "message": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "valid": True,
+                "message": "Activation link is valid.",
+                "election": token.registration.election.title,
+                "expires_at": token.expires_at,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class VoterActivationResendView(APIView):
+    permission_classes = []
+
+    def post(self, request):
+        serializer = VoterActivationResendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # Generic response prevents registration/email enumeration.
+        try:
+            VoterActivationTokenService.resend_activation(
+                registration_id=serializer.validated_data["registration_id"],
+                email=serializer.validated_data["email"],
+            )
+        except Exception:
+            pass
+
+        return Response(
+            {
+                "success": True,
+                "message": (
+                    "If the verified registration is eligible for activation, "
+                    "a new activation link will be sent."
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )
+
 
 class RegistrationFormUnpublishView(APIView):
 

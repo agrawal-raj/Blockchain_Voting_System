@@ -7,7 +7,7 @@ import {
 import {
     toast,
 } from "react-hot-toast";
-
+import { QRCodeSVG } from "qrcode.react";
 
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import PageHeader from "../../../components/layout/PageHeader";
@@ -58,6 +58,8 @@ export default function RegistrationFormPage() {
         eligibilityForm,
         setEligibilityForm,
     ] = useState(null);
+
+    const [shareForm, setShareForm] = useState(null);
 
 
     const loadForms = async () => {
@@ -602,6 +604,21 @@ export default function RegistrationFormPage() {
             );
         }
     };
+    const getRegistrationLink = (form) => {
+        return `${window.location.origin}/register-to-vote?form=${encodeURIComponent(form.id)}`;
+    };
+
+    const copyRegistrationLink = async (form) => {
+        try {
+            await navigator.clipboard.writeText(
+                getRegistrationLink(form)
+            );
+            toast.success("Registration link copied successfully.");
+        } catch (error) {
+            console.error("Unable to copy registration link:", error);
+            toast.error("Unable to copy the link. Please copy it manually.");
+        }
+    };
 
 
     return (
@@ -713,6 +730,13 @@ export default function RegistrationFormPage() {
                                         >
                                             Close
                                         </Button>
+
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => setShareForm(form)}
+                                        >
+                                            Share / QR Code
+                                        </Button>
                                     </>
                                 )
                             }
@@ -781,7 +805,7 @@ export default function RegistrationFormPage() {
                 </div>
 
             </Modal>
-        
+
             {/* =====================================
                 Add Eligibility modal
             ===================================== */}
@@ -822,7 +846,61 @@ export default function RegistrationFormPage() {
 
             </Modal>
 
+            {/* =====================================
+                Share/ QR Code modal
+            ===================================== */}     
+            <Modal
+                open={Boolean(shareForm)}
+                title="Share Voter Registration Form"
+                onClose={() => setShareForm(null)}
+            >
+                {shareForm && (
+                    <div className="space-y-5 text-center">
+                        <div>
+                            <h3 className="font-semibold text-gray-900">
+                                {shareForm.title}
+                            </h3>
+                            <p className="mt-1 text-sm text-gray-500">
+                                Scan this QR code or share the registration link.
+                            </p>
+                        </div>
 
+                        <div className="flex justify-center rounded-lg border bg-white p-5">
+                            <QRCodeSVG
+                                value={getRegistrationLink(shareForm)}
+                                size={220}
+                                level="H"
+                                includeMargin
+                            />
+                        </div>
+
+                        <div className="rounded-lg bg-gray-50 p-3 text-left">
+                            <label className="text-xs font-medium text-gray-600">
+                                Public Registration Link
+                            </label>
+
+                            <p className="mt-2 break-all text-sm text-blue-700">
+                                {getRegistrationLink(shareForm)}
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap justify-center gap-3">
+                            <Button
+                                onClick={() => copyRegistrationLink(shareForm)}
+                            >
+                                Copy Registration Link
+                            </Button>
+
+                            <Button
+                                variant="secondary"
+                                onClick={() => setShareForm(null)}
+                            >
+                                Close
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </Modal>
             {/* =====================================
                 PUBLISH / CLOSE CONFIRMATION
             ===================================== */}

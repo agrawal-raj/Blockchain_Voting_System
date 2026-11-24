@@ -65,21 +65,19 @@ export default function PositionResultCard({
 
                         </p>
 
-                        <p className="mt-2 text-green-600 font-semibold">
-
-                            Winner:{" "}
-
-                            {
-
-                                position.winner
-
-                                    ? position.winner.candidate
-
-                                    : "No Winner"
-
-                            }
-
-                        </p>
+                        {position.is_tie ? (
+                            <p className="mt-2 text-yellow-600 font-semibold">
+                                Result: Tie
+                            </p>
+                        ) : position.winner ? (
+                            <p className="mt-2 text-green-600 font-semibold">
+                                Winner: {position.winner.candidate}
+                            </p>
+                        ) : (
+                            <p className="mt-2 text-gray-500 font-semibold">
+                                No votes recorded
+                            </p>
+                        )}
 
                     </div>
 

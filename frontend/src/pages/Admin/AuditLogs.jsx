@@ -30,7 +30,7 @@ export default function AuditLogs() {
      * ============================================================
      */
 
-    const loadAuditLogs = async () => {
+    const loadAuditLogs = async (pageNumber = page) => {
 
         try {
 
@@ -40,7 +40,7 @@ export default function AuditLogs() {
 
             const params = {
                 ordering,
-                page,
+                page: pageNumber,
             };
 
 
@@ -154,7 +154,7 @@ export default function AuditLogs() {
 
         setPage(1);
 
-        loadAuditLogs();
+        loadAuditLogs(1);
 
     };
 
@@ -415,6 +415,17 @@ export default function AuditLogs() {
                             <option value="PUBLISH_RESULTS">
                                 Publish Results
                             </option>
+
+                            <option value="CAST_VOTE">Cast Vote</option>
+                            <option value="BLOCK_CREATED">Block Created</option>
+                            <option value="BLOCKCHAIN_VERIFIED">Blockchain Verified</option>
+                            <option value="BLOCKCHAIN_TAMPER_DETECTED">Tamper Detected</option>
+                            <option value="DUPLICATE_VOTE_ATTEMPT">Duplicate Vote Attempt</option>
+                            <option value="VOTE_REJECTED">Vote Rejected</option>
+                            <option value="RESULTS_CALCULATED">Results Calculated</option>
+                            <option value="RESULTS_PUBLISHED">Results Published</option>
+                            <option value="AUDIT_REPORT_GENERATED">Audit Report Generated</option>
+                            <option value="EXPORT">Export</option>
 
                         </select>
 

@@ -12,6 +12,11 @@ from audit.services import AuditService
 from audit.models import AuditLog
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
+from voting.models import Vote
+from django.db import transaction
+from django.db.models import ProtectedError
+from rest_framework.exceptions import PermissionDenied
+
 
 @extend_schema_view(
 
@@ -120,17 +125,50 @@ class OrganizationDetailView(
             object_id=str(organization.id),
         )
 
+    # def perform_destroy(self, instance):
+
+    #     AuditService.log(
+    #         user=self.request.user,
+    #         action=AuditLog.Action.DELETE,
+    #         module="Organization",
+    #         description=f"Organization {instance.name} deleted.",
+    #         request=self.request,
+    #         object_id=str(instance.id),
+    #     )
+
+    #     instance.delete()
+
     def perform_destroy(self, instance):
+        has_votes = Vote.objects.filter(
+            candidate__position__election__organization=instance
+        ).exists()
 
-        AuditService.log(
-            user=self.request.user,
-            action=AuditLog.Action.DELETE,
-            module="Organization",
-            description=f"Organization {instance.name} deleted.",
-            request=self.request,
-            object_id=str(instance.id),
-        )
+        if has_votes:
+            raise PermissionDenied(
+                "This organization cannot be deleted because it has "
+                "recorded votes. Archive it instead."
+            )
 
-        instance.delete()
+        try:
+            with transaction.atomic():
+                organization_name = instance.name
+                organization_id = str(instance.id)
+
+                instance.delete()
+
+                AuditService.log(
+                    user=self.request.user,
+                    action=AuditLog.Action.DELETE,
+                    module="Organization",
+                    description=f"Organization {organization_name} deleted.",
+                    request=self.request,
+                    object_id=organization_id,
+                )
+
+        except ProtectedError:
+            raise PermissionDenied(
+                "This organization has protected related records "
+                "and cannot be deleted."
+            )
 
 

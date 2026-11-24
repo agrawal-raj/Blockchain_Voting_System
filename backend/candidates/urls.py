@@ -21,6 +21,11 @@ from .views import (
     CandidateManagementDetailView,
     CandidateActivationView,
     CandidateStatisticsView,
+    CandidateEligibilityRuleListCreateView,
+    CandidateEligibilityRuleDetailView,
+    CandidateEligibilityEvaluateView,
+    CandidateEligibilityListView,
+    CandidateEligibleVotersView,
 )
 
 urlpatterns = [
@@ -121,5 +126,37 @@ urlpatterns = [
         "management/statistics/",
         CandidateStatisticsView.as_view(),
     ),
+    # ============================================================
+    # Candidate Eligibility
+    # ============================================================
 
+    path(
+    "eligibility/positions/<uuid:position_id>/rules/",
+    CandidateEligibilityRuleListCreateView.as_view(),
+    name="candidate_eligibility_rule_list_create",
+    ),
+
+    path(
+        "eligibility/positions/<uuid:position_id>/evaluate/",
+        CandidateEligibilityEvaluateView.as_view(),
+        name="candidate_eligibility_evaluate",
+    ),
+
+    path(
+        "eligibility/positions/<uuid:position_id>/eligible-voters/",
+        CandidateEligibleVotersView.as_view(),
+        name="candidate_eligible_voters",
+    ),
+
+    path(
+        "eligibility/positions/<uuid:position_id>/",
+        CandidateEligibilityListView.as_view(),
+        name="candidate_eligibility_list",
+    ),
+
+    path(
+        "eligibility/rules/<int:rule_id>/",
+        CandidateEligibilityRuleDetailView.as_view(),
+        name="candidate_eligibility_rule_detail",
+    ),
 ]

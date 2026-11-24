@@ -52,24 +52,7 @@ class RegistrationFieldSerializer(
             )
 
         return value
-    # def validate(self, attrs):
-
-    #     if attrs.get("field_type") == (
-    #         RegistrationField.FieldType.SELECT
-    #     ):
-    #         options = attrs.get("options", [])
-
-    #         if not options:
-    #             raise serializers.ValidationError(
-    #                 {
-    #                     "options": (
-    #                         "Options are required for "
-    #                         "SELECT fields."
-    #                     )
-    #                 }
-    #             )
-
-    #     return attrs
+    
 
 
 class RegistrationFormSerializer(
@@ -213,166 +196,34 @@ class VoterRegistrationSerializer(serializers.Serializer):
         return attrs
 
 
-class VoterAccountActivationSerializer(
-    serializers.Serializer
-):
-
-    registration_id = serializers.UUIDField()
-
-    email = serializers.EmailField()
-
+class VoterAccountActivationSerializer(serializers.Serializer):
+    token = serializers.CharField(write_only=True, trim_whitespace=True)
     password = serializers.CharField(
         write_only=True,
         min_length=6,
         trim_whitespace=False,
     )
-
     confirm_password = serializers.CharField(
         write_only=True,
         trim_whitespace=False,
     )
 
     def validate(self, attrs):
-
-        password = attrs["password"]
-        confirm_password = attrs["confirm_password"]
-
-        if password != confirm_password:
+        if attrs["password"] != attrs["confirm_password"]:
             raise serializers.ValidationError(
-                {
-                    "confirm_password":
-                        "Passwords do not match."
-                }
+                {"confirm_password": "Passwords do not match."}
             )
-
-        try:
-            registration = (
-                VoterRegistration.objects
-                .select_related(
-                    "verification",
-                    "voter",
-                )
-                .prefetch_related(
-                    "responses__field"
-                )
-                .get(
-                    id=attrs["registration_id"]
-                )
-            )
-
-        except VoterRegistration.DoesNotExist:
-            raise serializers.ValidationError(
-                {
-                    "registration_id":
-                        "Registration not found."
-                }
-            )
-
-        if registration.status != (
-            VoterRegistration.Status.VERIFIED
-        ):
-            raise serializers.ValidationError(
-                {
-                    "registration_id": (
-                        "The voter registration must be "
-                        "verified before account activation."
-                    )
-                }
-            )
-
-        verification = getattr(
-            registration,
-            "verification",
-            None,
-        )
-
-        if verification is None:
-            raise serializers.ValidationError(
-                {
-                    "registration_id":
-                        "Verification record not found."
-                }
-            )
-
-        allowed_statuses = [
-            "AUTO_VERIFIED",
-            "MANUAL_VERIFIED",
-        ]
-
-        if verification.status not in allowed_statuses:
-            raise serializers.ValidationError(
-                {
-                    "registration_id": (
-                        "The voter identity has not been "
-                        "approved for account activation."
-                    )
-                }
-            )
-
-        if registration.voter_id:
-            raise serializers.ValidationError(
-                {
-                    "registration_id":
-                        "This registration already has "
-                        "an activated voter account."
-                }
-            )
-
-        responses = {
-            response.field.field_key:
-                str(response.value).strip()
-            for response
-            in registration.responses.all()
-        }
-
-        registered_email = (
-            responses.get("email", "")
-            .strip()
-            .lower()
-        )
-
-        submitted_email = (
-            attrs["email"]
-            .strip()
-            .lower()
-        )
-
-        if not registered_email:
-            raise serializers.ValidationError(
-                {
-                    "email": (
-                        "The voter registration does not "
-                        "contain an email address."
-                    )
-                }
-            )
-
-        if submitted_email != registered_email:
-            raise serializers.ValidationError(
-                {
-                    "email": (
-                        "Email does not match the verified "
-                        "voter registration."
-                    )
-                }
-            )
-
-        if User.objects.filter(
-            email__iexact=submitted_email
-        ).exists():
-            raise serializers.ValidationError(
-                {
-                    "email": (
-                        "A user account already exists "
-                        "with this email."
-                    )
-                }
-            )
-
-        attrs["registration"] = registration
-        attrs["responses"] = responses
-
         return attrs
+
+
+class VoterActivationTokenValidationSerializer(serializers.Serializer):
+    token = serializers.CharField(trim_whitespace=True)
+
+
+class VoterActivationResendSerializer(serializers.Serializer):
+    registration_id = serializers.UUIDField()
+    email = serializers.EmailField()
+
 
 class OfficialVoterDatasetSerializer(
     serializers.ModelSerializer

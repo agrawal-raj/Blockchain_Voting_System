@@ -12,7 +12,7 @@ import Loader from "../../../components/common/LoadingSpinner";
 
 export default function VotePage() {
 
-    const { positionId } = useParams();
+    const { electionId, positionId } = useParams();
 
     const navigate = useNavigate();
 
@@ -92,6 +92,12 @@ export default function VotePage() {
 
         }
 
+        if (!electionId || !positionId || !selectedCandidate?.id) {
+            toast.error(
+                "Voting context is incomplete. Please return to the election and select your candidate again."
+            );
+            return;
+        }
 
         try {
 
@@ -102,6 +108,8 @@ export default function VotePage() {
 
             const response =
                 await VotingSecurityService.castVote(
+                    electionId,
+                    positionId,
                     selectedCandidate.id
                 );
 

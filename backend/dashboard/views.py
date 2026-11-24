@@ -188,25 +188,29 @@ class GenderDistributionView(APIView):
 
 class ClassDistributionView(APIView):
 
-    permission_classes = [IsAdminOnly]
+        permission_classes = [IsAdminOnly]
 
-    def get(self, request, election_id):
+        def get(self, request, election_id):
 
-        election = get_object_or_404(Election, id=election_id)
+            election = get_object_or_404(
+                Election,
+                id=election_id,
+            )
 
-        data = AnalyticsService.get_class_distribution(
-            election
-        )
+            data = AnalyticsService.get_class_distribution(
+                election
+            )
 
-        serializer = ClassDistributionSerializer(
-            data,
-            many=True,
-        )
+            serializer = ClassDistributionSerializer(
+                data["distribution"],
+                many=True,
+            )
 
-        return Response({
-            "success": True,
-            "class_distribution": serializer.data,
-        })
+            return Response({
+                "success": True,
+                "grouping_fields": data["grouping_fields"],
+                "class_distribution": serializer.data,
+            })
 
     
 

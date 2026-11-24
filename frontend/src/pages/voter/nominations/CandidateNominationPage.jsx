@@ -1,3 +1,4 @@
+
 import {
     useEffect,
     useMemo,
@@ -42,6 +43,18 @@ const CandidateNominationPage = () => {
         useState({});
 
 
+    const normalizeNominations = (response) => {
+        if (Array.isArray(response)) {
+            return response;
+        }
+
+        if (Array.isArray(response?.results)) {
+            return response.results;
+        }
+
+        return [];
+    };
+
     /*
      * ============================================================
      * INITIAL LOAD
@@ -80,11 +93,7 @@ const CandidateNominationPage = () => {
             );
 
 
-            setMyNominations(
-                Array.isArray(nominationsResponse)
-                    ? nominationsResponse
-                    : []
-            );
+            setMyNominations(normalizeNominations(nominationsResponse));
 
         }
         catch (error) {
@@ -256,53 +265,20 @@ const CandidateNominationPage = () => {
      * ============================================================
      */
 
-    const alreadyNominated = useMemo(() => {
+    const existingNomination = useMemo(() => {
+        if (!selectedForm || !selectedPosition) return null;
 
-        if (
-            !selectedForm ||
-            !selectedPosition
-        ) {
-            return false;
-        }
+        return myNominations.find((nomination) =>
+            String(nomination.election_id) ===
+                String(selectedForm.election_id) &&
+            String(nomination.position_id) ===
+                String(selectedPosition)
+        ) || null;
+    }, [myNominations, selectedForm, selectedPosition]);
 
+    const alreadyNominated = Boolean(existingNomination);
 
-        return myNominations.some(
-            (nomination) => {
-
-                const sameElection =
-                    String(
-                        nomination.election_id ||
-                        nomination.election
-                    ) ===
-                    String(
-                        selectedForm.election_id
-                    );
-
-
-                const samePosition =
-                    String(
-                        nomination.position_id ||
-                        nomination.position
-                    ) ===
-                    String(
-                        selectedPosition
-                    );
-
-
-                return (
-                    sameElection &&
-                    samePosition
-                );
-
-            }
-        );
-
-    }, [
-        myNominations,
-        selectedForm,
-        selectedPosition,
-    ]);
-
+    
 
     /*
      * ============================================================
@@ -430,11 +406,13 @@ const CandidateNominationPage = () => {
                     .getMyNominations();
 
 
-            setMyNominations(
-                Array.isArray(nominations)
-                    ? nominations
-                    : []
-            );
+            // setMyNominations(
+            //     Array.isArray(nominations)
+            //         ? nominations
+            //         : []
+            // );
+
+            setMyNominations(normalizeNominations(nominations));
 
 
             /*

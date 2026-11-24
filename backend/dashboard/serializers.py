@@ -95,6 +95,7 @@ class CandidatePerformanceSerializer(serializers.Serializer):
 
     is_winner = serializers.BooleanField()
 
+    is_tie = serializers.BooleanField()
 
 class HourlyTurnoutSerializer(serializers.Serializer):
 
@@ -114,9 +115,9 @@ class GenderDistributionSerializer(serializers.Serializer):
 
 class ClassDistributionSerializer(serializers.Serializer):
 
-    class_name = serializers.CharField(source="class")
-
-    section = serializers.CharField()
+    groups = serializers.DictField(
+        child=serializers.CharField()
+    )
 
     votes = serializers.IntegerField()
 

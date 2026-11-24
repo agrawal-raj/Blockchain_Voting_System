@@ -28,75 +28,9 @@ from common.pagination import StandardResultsSetPagination
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 
+from django.db.models.deletion import ProtectedError
 
-def rebuild_blockchain():
-    """
-    Rebuild the remaining blockchain chain after deleting
-    an election, position, or candidate.
 
-    This function recalculates:
-
-    - block_number
-    - previous_hash
-    - merkle_root
-    - current_hash
-
-    for all remaining blockchain blocks.
-
-    The caller should execute this inside transaction.atomic().
-    """
-
-    from blockchain.models import BlockchainBlock
-    from blockchain.services import BlockchainService
-
-    blocks = list(
-        BlockchainBlock.objects
-        .select_related("vote")
-        .order_by("block_number")
-    )
-
-    previous_hash = "0" * 64
-
-    for index, block in enumerate(blocks, start=1):
-
-        merkle_root = (
-            BlockchainService.generate_merkle_root(
-                block.vote
-            )
-        )
-
-        nonce = block.nonce
-
-        block_data = (
-            f"{index}"
-            f"{previous_hash}"
-            f"{merkle_root}"
-            f"{block.vote.id}"
-            f"{block.vote.voted_at.isoformat()}"
-            f"{nonce}"
-        )
-
-        current_hash = (
-            BlockchainService.generate_hash(
-                block_data
-            )
-        )
-
-        block.block_number = index
-        block.previous_hash = previous_hash
-        block.merkle_root = merkle_root
-        block.current_hash = current_hash
-
-        block.save(
-            update_fields=[
-                "block_number",
-                "previous_hash",
-                "merkle_root",
-                "current_hash",
-            ]
-        )
-
-        previous_hash = current_hash
 
 
 @extend_schema_view(
@@ -234,26 +168,40 @@ class ElectionDetailView(
         election_title = instance.title
         election_id = str(instance.id)
 
-        with transaction.atomic():
+        # Never delete an election that has recorded votes.
+        from voting.models import Vote
 
-            instance.delete()
-
-            # Rebuild remaining blockchain blocks
-            # because the deleted election may have
-            # removed votes and blockchain blocks.
-            rebuild_blockchain()
-
-            AuditService.log(
-                user=self.request.user,
-                action=AuditLog.Action.DELETE,
-                module="Election",
-                description=(
-                    f'Election "{election_title}" deleted '
-                    f'and related data removed.'
-                ),
-                request=self.request,
-                object_id=election_id,
+        if Vote.objects.filter(
+            candidate__position__election=instance
+        ).exists():
+            raise PermissionDenied(
+                "This election cannot be deleted because votes "
+                "have already been recorded. Archive the election "
+                "instead to preserve voting history."
             )
+
+        try:
+            with transaction.atomic():
+
+                instance.delete()
+
+                AuditService.log(
+                    user=self.request.user,
+                    action=AuditLog.Action.DELETE,
+                    module="Election",
+                    description=(
+                        f'Election "{election_title}" deleted.'
+                    ),
+                    request=self.request,
+                    object_id=election_id,
+                )
+
+        except ProtectedError:
+            raise PermissionDenied(
+                "This election cannot be deleted because it has "
+                "protected related records."
+            )
+
 
 
 class PublishResultsView(APIView):

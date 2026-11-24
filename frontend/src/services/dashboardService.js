@@ -110,7 +110,10 @@ const dashboardService = {
             `/dashboard/elections/${electionId}/class-distribution/`
         );
 
-        return response.data.class_distribution;
+        return {
+        grouping_fields: response.data.grouping_fields ?? [],
+        class_distribution: response.data.class_distribution ?? [],
+        };
     },
 
 

@@ -4,7 +4,8 @@ from config import settings
 from common.models import BaseModel
 from positions.models import Position
 from elections.models import Election
-from voter_management.models import VoterRegistration
+from voter_management.models import VoterRegistration, RegistrationField
+# from django.conf import settings
 
 
 class Candidate(BaseModel):
@@ -276,4 +277,154 @@ class CandidateNominationResponse(BaseModel):
         return (
             f"{self.nomination_id} - "
             f"{self.field.field_key}"
+        )
+
+
+# ============================================================
+# Candidate Eligibility
+# ============================================================
+
+
+
+
+class CandidateEligibilityRule(models.Model):
+    """
+    Position-specific eligibility rule for a candidate.
+
+    The rule references an existing RegistrationField so that
+    candidate eligibility is evaluated using authoritative voter
+    registration data rather than nomination-form responses.
+    """
+    
+    class DataSource(models.TextChoices):
+        REGISTRATION = "REGISTRATION", "Registration Form"
+        OFFICIAL_DATASET = "OFFICIAL_DATASET", "Official Voter Dataset"
+    class Operator(models.TextChoices):
+        EQUALS = "EQUALS", "Equals"
+        NOT_EQUALS = "NOT_EQUALS", "Not Equals"
+        IN = "IN", "In"
+        NOT_IN = "NOT_IN", "Not In"
+        GREATER_THAN = "GREATER_THAN", "Greater Than"
+        GREATER_THAN_OR_EQUAL = (
+            "GREATER_THAN_OR_EQUAL",
+            "Greater Than or Equal",
+        )
+        LESS_THAN = "LESS_THAN", "Less Than"
+        LESS_THAN_OR_EQUAL = (
+            "LESS_THAN_OR_EQUAL",
+            "Less Than or Equal",
+        )
+
+    position = models.ForeignKey(
+        Position,
+        on_delete=models.CASCADE,
+        related_name="candidate_eligibility_rules",
+    )
+
+    data_source = models.CharField(
+        max_length=20,
+        choices=DataSource.choices,
+        default=DataSource.REGISTRATION,
+    )
+
+    registration_field = models.ForeignKey(
+        RegistrationField,
+        on_delete=models.CASCADE,
+        related_name="candidate_eligibility_rules",
+        null=True,
+        blank=True,
+    )
+
+    dataset_field_key = models.CharField(
+        max_length=150,
+        blank=True,
+        default="",
+        help_text=(
+            "Normalized column name in the official voter dataset. "
+            "Required when data_source is OFFICIAL_DATASET."
+        ),
+    )
+
+    operator = models.CharField(
+        max_length=40,
+        choices=Operator.choices,
+    )
+
+    expected_value = models.JSONField(
+        default=dict,
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True,
+    )
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return (
+            f"{self.position.title} - "
+            f"{self.registration_field.field_key} - "
+            f"{self.operator}"
+        )
+
+
+class CandidateEligibility(models.Model):
+    """
+    Stores the evaluated candidate eligibility result for a voter
+    attempting to contest a specific position.
+    """
+
+    class Status(models.TextChoices):
+        ELIGIBLE = "ELIGIBLE", "Eligible"
+        INELIGIBLE = "INELIGIBLE", "Ineligible"
+        REVIEW_NEEDED = "REVIEW_NEEDED", "Review Needed"
+
+    position = models.ForeignKey(
+        Position,
+        on_delete=models.CASCADE,
+        related_name="candidate_eligibilities",
+    )
+
+    voter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="candidate_eligibilities",
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+    )
+
+    evaluated_at = models.DateTimeField(
+        auto_now=True,
+    )
+
+    reason = models.TextField(
+        blank=True,
+    )
+
+    class Meta:
+        ordering = ["-evaluated_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["position", "voter"],
+                name="unique_candidate_eligibility_position_voter",
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.voter} - "
+            f"{self.position.title} - "
+            f"{self.status}"
         )

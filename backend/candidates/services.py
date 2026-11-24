@@ -13,6 +13,9 @@ from voter_management.models import (
     VoterRegistration,
     ElectionEligibility,
 )
+from voter_management.services import (
+    CandidateEligibilityEvaluationService,
+)
 
 class CandidateNominationFormService:
 
@@ -176,6 +179,35 @@ class CandidateNominationService:
         if position.election_id != nomination_form.election.id:
             raise ValueError(
                 "Invalid position selected."
+            )
+        
+        
+        # Evaluate candidate-specific eligibility before creating
+        # the nomination record.
+        try:
+            candidate_eligibility = (
+                CandidateEligibilityEvaluationService.evaluate(
+                    position=position,
+                    voter=voter,
+                )
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Unable to verify candidate eligibility: {exc}"
+            ) from exc
+
+        if (
+            candidate_eligibility.status
+            != candidate_eligibility.Status.ELIGIBLE
+        ):
+            reason = (
+                candidate_eligibility.reason
+                or "One or more candidate eligibility requirements were not met."
+            )
+
+            raise ValueError(
+                "You are not eligible to stand for this position. "
+                f"Reason: {reason}"
             )
 
         # Prevent duplicate nomination.

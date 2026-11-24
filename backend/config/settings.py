@@ -207,3 +207,6 @@ EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD")
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", cast=bool)
 
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL")
+
+# Frontend base URL used for secure voter activation links.
+FRONTEND_URL = config("FRONTEND_URL", default="http://localhost:5173")

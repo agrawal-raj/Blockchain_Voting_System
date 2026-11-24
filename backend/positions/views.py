@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models.deletion import ProtectedError
 
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
@@ -17,79 +18,6 @@ from drf_spectacular.utils import (
 )
 
 
-def rebuild_blockchain():
-    """
-    Rebuild the remaining blockchain after a
-    position is deleted.
-
-    Deleting a position may delete:
-
-        Position
-            ↓
-        Candidates
-            ↓
-        Votes
-            ↓
-        Blockchain blocks
-
-    Therefore the remaining blockchain chain must
-    be recalculated.
-    """
-
-    from blockchain.models import BlockchainBlock
-    from blockchain.services import BlockchainService
-
-    blocks = list(
-        BlockchainBlock.objects
-        .select_related("vote")
-        .order_by("block_number")
-    )
-
-    previous_hash = "0" * 64
-
-    for index, block in enumerate(
-        blocks,
-        start=1,
-    ):
-
-        merkle_root = (
-            BlockchainService.generate_merkle_root(
-                block.vote
-            )
-        )
-
-        nonce = block.nonce
-
-        block_data = (
-            f"{index}"
-            f"{previous_hash}"
-            f"{merkle_root}"
-            f"{block.vote.id}"
-            f"{block.vote.voted_at.isoformat()}"
-            f"{nonce}"
-        )
-
-        current_hash = (
-            BlockchainService.generate_hash(
-                block_data
-            )
-        )
-
-        block.block_number = index
-        block.previous_hash = previous_hash
-        block.merkle_root = merkle_root
-        block.current_hash = current_hash
-
-        block.save(
-            update_fields=[
-                "block_number",
-                "previous_hash",
-                "merkle_root",
-                "current_hash",
-            ]
-        )
-
-        previous_hash = current_hash
 
 
 @extend_schema_view(
@@ -247,24 +175,34 @@ class PositionDetailView(
         )
 
     def perform_destroy(self, instance):
+        from voting.models import Vote
+        from rest_framework.exceptions import PermissionDenied
 
         title = instance.title
         position_id = str(instance.id)
 
-        with transaction.atomic():
+        if Vote.objects.filter(
+            candidate__position=instance
+        ).exists():
+            raise PermissionDenied(
+                "This position cannot be deleted because votes "
+                "have already been recorded."
+            )
 
-            instance.delete()
+        try:
+            with transaction.atomic():
+                instance.delete()
 
-            rebuild_blockchain()
-
-            AuditService.log(
-                user=self.request.user,
-                action=AuditLog.Action.DELETE,
-                module="Position",
-                description=(
-                    f"Position '{title}' deleted "
-                    f"and related data removed."
-                ),
-                request=self.request,
-                object_id=position_id,
+                AuditService.log(
+                    user=self.request.user,
+                    action=AuditLog.Action.DELETE,
+                    module="Position",
+                    description=f"Position '{title}' deleted.",
+                    request=self.request,
+                    object_id=position_id,
+                )
+        except ProtectedError:
+            raise PermissionDenied(
+                "This position cannot be deleted because "
+                "protected related records exist."
             )

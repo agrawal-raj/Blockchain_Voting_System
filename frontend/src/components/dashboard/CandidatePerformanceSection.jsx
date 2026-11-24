@@ -177,22 +177,18 @@ export default function CandidatePerformanceSection({
                                                         <td className="py-4 px-3 text-center">
 
                                                             {
-                                                                candidate.is_winner ? (
-
+                                                                candidate.is_tie ? (
+                                                                    <span className="inline-block bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full text-sm font-medium">
+                                                                        Tie
+                                                                    </span>
+                                                                ) : candidate.is_winner ? (
                                                                     <span className="inline-block bg-green-100 text-green-700 px-3 py-1 rounded-full text-sm font-medium">
-
                                                                         Leading
-
                                                                     </span>
-
                                                                 ) : (
-
                                                                     <span className="inline-block bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-sm">
-
                                                                         —
-
                                                                     </span>
-
                                                                 )
                                                             }
 
