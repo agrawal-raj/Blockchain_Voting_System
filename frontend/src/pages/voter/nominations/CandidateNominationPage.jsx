@@ -4,7 +4,9 @@ import {
     useMemo,
     useState,
 } from "react";
-
+import {
+    useNavigate,
+} from "react-router-dom";
 import { toast } from "react-toastify";
 
 import voterCandidateNominationService
@@ -16,8 +18,12 @@ import positionService
 import LoadingSpinner
     from "../../../components/common/LoadingSpinner";
 
+import Button
+    from "../../../components/common/Button";
+
 
 const CandidateNominationPage = () => {
+    const navigate = useNavigate();
 
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] =
@@ -270,15 +276,15 @@ const CandidateNominationPage = () => {
 
         return myNominations.find((nomination) =>
             String(nomination.election_id) ===
-                String(selectedForm.election_id) &&
+            String(selectedForm.election_id) &&
             String(nomination.position_id) ===
-                String(selectedPosition)
+            String(selectedPosition)
         ) || null;
     }, [myNominations, selectedForm, selectedPosition]);
 
     const alreadyNominated = Boolean(existingNomination);
 
-    
+
 
     /*
      * ============================================================
@@ -432,7 +438,7 @@ const CandidateNominationPage = () => {
                     field.field_key
                 ] =
                     field.field_type ===
-                    "BOOLEAN"
+                        "BOOLEAN"
                         ? false
                         : "";
 
@@ -722,19 +728,27 @@ const CandidateNominationPage = () => {
         <div className="max-w-7xl mx-auto p-6">
 
             {/* HEADER */}
+            <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                    <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">
+                        Candidate Nominations
+                    </h1>
 
-            <div className="mb-8">
+                    <p className="mt-2 text-sm text-gray-500 sm:text-base">
+                        Submit and track your candidate nominations.
+                    </p>
+                </div>
 
-                <h1 className="text-3xl font-bold text-gray-900">
-                    Candidate Nominations
-                </h1>
-
-                <p className="text-gray-500 mt-2">
-                    Submit and track your candidate
-                    nominations.
-                </p>
-
+                <div className="flex shrink-0 sm:justify-end">
+                    <Button
+                        onClick={() => navigate(-1)}
+                    >
+                        Back
+                    </Button>
+                </div>
             </div>
+
+
 
 
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -829,14 +843,14 @@ const CandidateNominationPage = () => {
                                             {selectedForm
                                                 .organization_name && (
 
-                                                <p className="text-sm text-gray-600 mt-1">
-                                                    {
-                                                        selectedForm
-                                                            .organization_name
-                                                    }
-                                                </p>
+                                                    <p className="text-sm text-gray-600 mt-1">
+                                                        {
+                                                            selectedForm
+                                                                .organization_name
+                                                        }
+                                                    </p>
 
-                                            )}
+                                                )}
 
 
                                             {selectedForm.description && (

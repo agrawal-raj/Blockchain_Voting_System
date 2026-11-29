@@ -315,7 +315,7 @@ export default function CandidateForm({
                     submitForm
                 )
             }
-            className="space-y-4"
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2"
         >
 
             <Input
@@ -402,7 +402,7 @@ export default function CandidateForm({
                     }
                 )}
             />
-
+            <div className="min-w-0 sm:col-span-2">
 
             <div>
 
@@ -545,7 +545,7 @@ export default function CandidateForm({
                 }
 
             </Button>
-
+                </div>
         </form>
 
     );

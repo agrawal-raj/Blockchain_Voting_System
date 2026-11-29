@@ -734,7 +734,7 @@ const VoterRegistrationPage = () => {
 
                     </div>
                 )}
-                <div className="mt-5">
+                {/* <div className="mt-5">
                     <Link
                         to="/activate-voter-account"
                         className="
@@ -752,7 +752,7 @@ const VoterRegistrationPage = () => {
                     >
                         Activate Account After Verification
                     </Link>
-                </div>
+                </div> */}
 
                 {!success && (
 

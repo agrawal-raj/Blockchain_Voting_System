@@ -1015,8 +1015,8 @@ function Detail({
             <p className="font-medium break-words">
                 {
                     value === null ||
-                    value === undefined ||
-                    value === ""
+                        value === undefined ||
+                        value === ""
                         ? "—"
                         : String(value)
                 }

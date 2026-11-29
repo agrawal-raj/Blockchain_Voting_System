@@ -7,7 +7,7 @@ import {
 import {
     toast,
 } from "react-hot-toast";
-import { QRCodeSVG } from "qrcode.react";
+import { QRCodeCanvas } from "qrcode.react";
 
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import PageHeader from "../../../components/layout/PageHeader";
@@ -608,17 +608,78 @@ export default function RegistrationFormPage() {
         return `${window.location.origin}/register-to-vote?form=${encodeURIComponent(form.id)}`;
     };
 
+
     const copyRegistrationLink = async (form) => {
+        const link = getRegistrationLink(form);
+
         try {
-            await navigator.clipboard.writeText(
-                getRegistrationLink(form)
-            );
+            await navigator.clipboard.writeText(link);
             toast.success("Registration link copied successfully.");
         } catch (error) {
             console.error("Unable to copy registration link:", error);
             toast.error("Unable to copy the link. Please copy it manually.");
         }
     };
+
+    const downloadQRCode = (form) => {
+        const canvas = document.getElementById("registration-qr-code");
+
+        if (!canvas) {
+            toast.error("QR code is not available.");
+            return;
+        }
+
+        const link = document.createElement("a");
+        link.href = canvas.toDataURL("image/png");
+        link.download = `registration-qr-${form.id}.png`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        toast.success("QR code downloaded successfully.");
+    };
+
+    const shareWhatsApp = (form) => {
+        const message = `Register for ${form.title}:\n${getRegistrationLink(form)}`;
+
+        window.open(
+            `https://wa.me/?text=${encodeURIComponent(message)}`,
+            "_blank",
+            "noopener,noreferrer"
+        );
+    };
+
+    const shareEmail = (form) => {
+        const subject = `Voter Registration - ${form.title}`;
+        const body = `Please use the following link to register:\n\n${getRegistrationLink(form)}`;
+
+        window.location.href =
+            `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    };
+
+    const shareNative = async (form) => {
+        const link = getRegistrationLink(form);
+
+        if (!navigator.share) {
+            await copyRegistrationLink(form);
+            toast("Native sharing is unavailable. Link copied instead.");
+            return;
+        }
+
+        try {
+            await navigator.share({
+                title: form.title,
+                text: "Complete your voter registration using this link.",
+                url: link,
+            });
+        } catch (error) {
+            if (error.name !== "AbortError") {
+                console.error("Native sharing failed:", error);
+                toast.error("Unable to share the registration link.");
+            }
+        }
+    };
+
 
 
     return (
@@ -848,25 +909,28 @@ export default function RegistrationFormPage() {
 
             {/* =====================================
                 Share/ QR Code modal
-            ===================================== */}     
+            ===================================== */}
+
             <Modal
                 open={Boolean(shareForm)}
                 title="Share Voter Registration Form"
                 onClose={() => setShareForm(null)}
             >
                 {shareForm && (
-                    <div className="space-y-5 text-center">
-                        <div>
+                    <div className="space-y-5">
+                        <div className="text-center">
                             <h3 className="font-semibold text-gray-900">
                                 {shareForm.title}
                             </h3>
+
                             <p className="mt-1 text-sm text-gray-500">
-                                Scan this QR code or share the registration link.
+                                Scan the QR code or share the registration link.
                             </p>
                         </div>
 
-                        <div className="flex justify-center rounded-lg border bg-white p-5">
-                            <QRCodeSVG
+                        <div className="flex justify-center rounded-lg border bg-white p-4">
+                            <QRCodeCanvas
+                                id="registration-qr-code"
                                 value={getRegistrationLink(shareForm)}
                                 size={220}
                                 level="H"
@@ -874,7 +938,7 @@ export default function RegistrationFormPage() {
                             />
                         </div>
 
-                        <div className="rounded-lg bg-gray-50 p-3 text-left">
+                        <div className="rounded-lg bg-gray-50 p-3">
                             <label className="text-xs font-medium text-gray-600">
                                 Public Registration Link
                             </label>
@@ -884,8 +948,15 @@ export default function RegistrationFormPage() {
                             </p>
                         </div>
 
-                        <div className="flex flex-wrap justify-center gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Button
+                                onClick={() => downloadQRCode(shareForm)}
+                            >
+                                Download QR Code
+                            </Button>
+
+                            <Button
+                                variant="secondary"
                                 onClick={() => copyRegistrationLink(shareForm)}
                             >
                                 Copy Registration Link
@@ -893,14 +964,34 @@ export default function RegistrationFormPage() {
 
                             <Button
                                 variant="secondary"
-                                onClick={() => setShareForm(null)}
+                                onClick={() => shareWhatsApp(shareForm)}
                             >
-                                Close
+                                Share via WhatsApp
                             </Button>
+
+                            <Button
+                                variant="secondary"
+                                onClick={() => shareEmail(shareForm)}
+                            >
+                                Share via Email
+                            </Button>
+
+                            {typeof navigator !== "undefined" &&
+                                typeof navigator.share === "function" && (
+                                    <div className="sm:col-span-2">
+                                        <Button
+                                            onClick={() => shareNative(shareForm)}
+                                            className="w-full"
+                                        >
+                                            Share
+                                        </Button>
+                                    </div>
+                                )}
                         </div>
                     </div>
                 )}
             </Modal>
+
             {/* =====================================
                 PUBLISH / CLOSE CONFIRMATION
             ===================================== */}

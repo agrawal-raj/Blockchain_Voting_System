@@ -66,6 +66,8 @@ import PublicVoterRegistrationPage
 import VoterAccountActivationPage
     from "../pages/public/VoterAccountActivationPage";
 
+import Home from "../pages/public/Home";
+
 export default function AppRoutes() {
 
     return (
@@ -78,12 +80,7 @@ export default function AppRoutes() {
 
             <Route
                 path="/"
-                element={
-                    <Navigate
-                        to="/login"
-                        replace
-                    />
-                }
+                element={<Home />}
             />
 
             <Route

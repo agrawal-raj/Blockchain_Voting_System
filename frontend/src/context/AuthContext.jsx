@@ -1,3 +1,4 @@
+
 import { createContext, useEffect, useState } from "react";
 import authService from "../services/authService";
 
@@ -32,24 +33,37 @@ export default function AuthProvider({ children }) {
     };
 
     const login = async (email, password) => {
-        const response = await authService.login({
-            email,
-            password,
-        });
+        try {
+            const response = await authService.login({
+                email,
+                password,
+            });
 
-        localStorage.setItem("accessToken", response.access);
-        localStorage.setItem("refreshToken", response.refresh);
+            localStorage.setItem("accessToken", response.access);
+            localStorage.setItem("refreshToken", response.refresh);
 
-        const profile = await authService.getProfile();
-        setUser(profile);
-        setIsAuthenticated(true);
+            const profile = await authService.getProfile();
 
-        return profile;
+            setUser(profile);
+            setIsAuthenticated(true);
+
+            return profile;
+        } catch (error) {
+            // Clean up partially saved authentication data.
+            localStorage.removeItem("accessToken");
+            localStorage.removeItem("refreshToken");
+
+            setUser(null);
+            setIsAuthenticated(false);
+
+            throw error;
+        }
     };
 
     const logout = () => {
         localStorage.removeItem("accessToken");
         localStorage.removeItem("refreshToken");
+
         setUser(null);
         setIsAuthenticated(false);
     };
