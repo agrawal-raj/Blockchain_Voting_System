@@ -381,6 +381,11 @@ class VoterVerification(BaseModel):
         blank=True,
     )
 
+    duplicate_notification_sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
     notes = models.TextField(
         blank=True,
         null=True,

@@ -97,12 +97,6 @@ urlpatterns = [
         name="public-registration-form-list",
     ),
 
-    # path(
-    #     "public/forms/<uuid:pk>/",
-    #     PublicRegistrationFormView.as_view(),
-    #     name="public-registration-form",
-    # ),
-
     path(
         "forms/<uuid:pk>/unpublish/",
         RegistrationFormUnpublishView.as_view(),

@@ -3,6 +3,9 @@ from django.conf import settings
 from datetime import timedelta
 import hashlib
 import secrets
+import logging
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db.models import Count, Q
 from django.db import transaction
 import pandas as pd
@@ -27,7 +30,7 @@ from candidates.models import (
     CandidateEligibilityRule,
     CandidateEligibility,
 )
-
+logger = logging.getLogger(__name__)
 class RegistrationFormService:
 
     REQUIRED_ACCOUNT_FIELDS = {
@@ -649,7 +652,11 @@ class VoterRegistrationService:
         responses,
     ):
 
-        election = form.election
+        # Serialize registration submissions for this election so
+        # simultaneous requests cannot both pass the duplicate check.
+        election = Election.objects.select_for_update().get(
+            pk=form.election_id
+        )
 
         # -------------------------------------------------
         # 2. Load identifier fields
@@ -719,6 +726,8 @@ class VoterRegistrationService:
             )
         )
 
+        duplicate_identifier_found = False
+
         for existing_registration in (
             existing_registrations
         ):
@@ -762,17 +771,9 @@ class VoterRegistrationService:
                     existing_signature_values
                 )
 
-                if (
-                    existing_signature
-                    == identifier_signature
-                ):
-
-                    raise ValueError(
-                        "A voter with the same "
-                        "identifier information has "
-                        "already registered for this "
-                        "election."
-                    )
+                if existing_signature == identifier_signature:
+                    duplicate_identifier_found = True
+                    break
 
         # -------------------------------------------------
         # 6. Create registration
@@ -816,15 +817,243 @@ class VoterRegistrationService:
         VoterVerification.objects.create(
             registration=registration,
             status=(
-                VoterVerification
-                .Status
-                .PENDING
+                VoterVerification.Status.REVIEW_REQUIRED
+                if duplicate_identifier_found
+                else VoterVerification.Status.PENDING
+            ),
+            method=(
+                VoterVerification.Method.AUTOMATIC
+                if duplicate_identifier_found
+                else None
+            ),
+            notes=(
+                "Possible duplicate registration: matching identifier "
+                "information is already associated with another "
+                "registration. Admin must verify the claimant's identity."
+                if duplicate_identifier_found
+                else ""
             ),
         )
 
+        # Send a duplicate-review notification only after
+        # the registration transaction has committed.
+        if duplicate_identifier_found:
+
+            transaction.on_commit(
+                lambda registration_id=registration.pk:
+                    VoterRegistrationService
+                    .send_duplicate_review_notification(
+                        registration_id
+                    )
+            )
+
         return registration
 
+    @staticmethod
+    def send_duplicate_review_notification(registration_id):
+        """
+        Send one duplicate-review notification to the email
+        address stored in the matching official voter record.
 
+        The notification is sent only when exactly one official
+        record matches the registration identifiers.
+        """
+
+        try:
+            with transaction.atomic():
+
+                verification = (
+                    VoterVerification.objects
+                    .select_for_update()
+                    .select_related(
+                        "registration__election"
+                    )
+                    .get(
+                        registration_id=registration_id
+                    )
+                )
+
+                # Only notify registrations flagged as duplicates.
+                if verification.status != (
+                    VoterVerification.Status.REVIEW_REQUIRED
+                ):
+                    return
+
+                if not (
+                    verification.notes or ""
+                ).startswith(
+                    "Possible duplicate registration:"
+                ):
+                    return
+
+                # Prevent another successful notification.
+                if verification.duplicate_notification_sent_at:
+                    return
+
+                registration = verification.registration
+
+                # Load the configured identifier fields.
+                registration_form = RegistrationForm.objects.get(
+                    election=registration.election
+                )
+
+                identifier_fields = list(
+                    registration_form.fields.filter(
+                        is_identifier=True
+                    ).order_by(
+                        "display_order"
+                    )
+                )
+
+                if not identifier_fields:
+                    logger.warning(
+                        "Duplicate notification skipped: "
+                        "no identifier fields configured. "
+                        "Registration ID: %s",
+                        registration_id,
+                    )
+                    return
+
+                # Read submitted identifier values.
+                responses = {
+                    response.field.field_key: (
+                        str(response.value).strip().lower()
+                    )
+                    for response in (
+                        registration.responses
+                        .select_related("field")
+                    )
+                }
+
+                submitted_identifiers = {}
+
+                for field in identifier_fields:
+
+                    value = responses.get(
+                        field.field_key,
+                        "",
+                    )
+
+                    if not value:
+                        return
+
+                    submitted_identifiers[
+                        field.field_key
+                    ] = value
+
+                # Use the latest successfully processed dataset.
+                dataset = (
+                    OfficialVoterDataset.objects
+                    .filter(
+                        election=registration.election,
+                        status=(
+                            OfficialVoterDataset.Status.PROCESSED
+                        ),
+                        processed_records__gt=0,
+                    )
+                    .prefetch_related("records")
+                    .order_by(
+                        "-processed_at",
+                        "-created_at",
+                    )
+                    .first()
+                )
+
+                if not dataset:
+                    logger.warning(
+                        "Duplicate notification skipped: "
+                        "no processed official dataset. "
+                        "Registration ID: %s",
+                        registration_id,
+                    )
+                    return
+
+                # Find exact official identifier matches.
+                matching_records = []
+
+                for record in dataset.records.all():
+
+                    record_data = record.data or {}
+
+                    matches = all(
+                        str(
+                            record_data.get(
+                                field_key,
+                                "",
+                            )
+                        ).strip().lower() == submitted_value
+
+                        for field_key, submitted_value
+                        in submitted_identifiers.items()
+                    )
+
+                    if matches:
+                        matching_records.append(record)
+
+                # Never guess if the official identity is ambiguous.
+                if len(matching_records) != 1:
+                    logger.warning(
+                        "Duplicate notification skipped: "
+                        "expected exactly one official record, "
+                        "found %s. Registration ID: %s",
+                        len(matching_records),
+                        registration_id,
+                    )
+                    return
+
+                official_record = matching_records[0]
+
+                official_email = str(
+                    (official_record.data or {}).get(
+                        "email",
+                        "",
+                    )
+                ).strip()
+
+                if not official_email:
+                    logger.warning(
+                        "Duplicate notification skipped: "
+                        "official email is missing. "
+                        "Registration ID: %s",
+                        registration_id,
+                    )
+                    return
+
+                try:
+                    validate_email(official_email)
+                except ValidationError:
+                    logger.warning(
+                        "Duplicate notification skipped: "
+                        "official email is invalid. "
+                        "Registration ID: %s",
+                        registration_id,
+                    )
+                    return
+
+                # Send to the official email, never the submitted email.
+                EmailService.send_duplicate_review_email(
+                    email=official_email,
+                    election_title=registration.election.title,
+                )
+
+                # Save only after successful email delivery.
+                verification.duplicate_notification_sent_at = (
+                    timezone.now()
+                )
+
+                verification.save(
+                    update_fields=[
+                        "duplicate_notification_sent_at",
+                    ]
+                )
+
+        except Exception:
+            # Email failure must not undo an already-created registration.
+            logger.exception(
+                "Failed to send duplicate-review notification. "
+                "Registration ID: %s",
+                registration_id,
+            )
 
 class AutomaticVerificationService:
     """
@@ -838,7 +1067,17 @@ class AutomaticVerificationService:
     """
 
     @staticmethod
+    @transaction.atomic
     def verify_registration(registration):
+        # Lock the registration first. Manual approval uses the
+        # same lock order to avoid conflicting verification updates.
+        registration = (
+            VoterRegistration.objects
+            .select_for_update()
+            .select_related("election")
+            .get(pk=registration.pk)
+        )
+
         election = registration.election
 
         verification, _ = VoterVerification.objects.get_or_create(
@@ -846,6 +1085,13 @@ class AutomaticVerificationService:
             defaults={
                 "status": VoterVerification.Status.PENDING,
             },
+        )
+
+        # Always use the current locked verification row.
+        verification = (
+            VoterVerification.objects
+            .select_for_update()
+            .get(pk=verification.pk)
         )
 
         # -------------------------------------------------
@@ -856,6 +1102,16 @@ class AutomaticVerificationService:
             VoterVerification.Status.MANUAL_VERIFIED,
             VoterVerification.Status.REJECTED,
         ]:
+            return verification
+
+        # A registration explicitly flagged as a possible duplicate must
+        # remain in the manual-review queue; do not auto-clear that flag.
+        if (
+            verification.status == VoterVerification.Status.REVIEW_REQUIRED
+            and (verification.notes or "").startswith(
+                "Possible duplicate registration:"
+            )
+        ):
             return verification
 
 
@@ -964,10 +1220,17 @@ class AutomaticVerificationService:
         # -------------------------------------------------
         # STEP 6 — DUPLICATE IDENTITY CHECK
         # -------------------------------------------------
+        # Lock the official record before checking whether
+        # another registration has already claimed it.
+        matched_record = (
+            OfficialVoterRecord.objects
+            .select_for_update()
+            .get(pk=matched_record.pk)
+        )
+
         duplicate = (
-            VoterVerification.objects.filter(
-                matched_record=matched_record
-            )
+            VoterVerification.objects
+            .filter(matched_record=matched_record)
             .exclude(registration=registration)
             .exclude(
                 status=VoterVerification.Status.REJECTED
@@ -975,19 +1238,21 @@ class AutomaticVerificationService:
             .first()
         )
 
-        if duplicate:
+        if matched_record.is_matched or duplicate:
 
             verification.status = (
-                VoterVerification.Status.REJECTED
+                VoterVerification.Status.REVIEW_REQUIRED
             )
             verification.method = (
                 VoterVerification.Method.AUTOMATIC
             )
             verification.notes = (
-                "Official voter record has already been used by another registration."
+                "Possible duplicate identity claim: this official "
+                "voter record is already assigned or associated "
+                "with another registration. Admin must establish "
+                "which claimant is the legitimate voter."
             )
             verification.verified_at = timezone.now()
-
             verification.matched_record = matched_record
 
             verification.save(
@@ -1236,50 +1501,133 @@ class VerificationManagementService:
         admin,
         notes="",
     ):
-        if registration.election.is_result_published:
+        # Reload and lock the registration and verification rows so all
+        # approval decisions use current database state.
+        locked_registration = (
+            VoterRegistration.objects
+            .select_for_update()
+            .select_related("election")
+            .get(pk=registration.pk)
+        )
+
+        if locked_registration.election.is_result_published:
             raise ValueError(
                 "Voter verification cannot be modified "
                 "after election results are published."
             )
 
-        verification = registration.verification
+        verification = (
+            VoterVerification.objects
+            .select_for_update()
+            .get(registration=locked_registration)
+        )
 
-        if verification.status != (
-            VoterVerification.Status.REVIEW_REQUIRED
-        ):
+        if verification.status != VoterVerification.Status.REVIEW_REQUIRED:
             raise ValueError(
                 "Only registrations requiring manual review "
                 "can be manually approved."
+            )   
+
+
+        # Prevent approval when this registration was flagged as a
+        # duplicate and another registration with the same identifiers
+        # has already been verified in this election.
+        if (
+            (verification.notes or "").startswith(
+                "Possible duplicate registration:"
+            )
+        ):
+            registration_form = RegistrationForm.objects.get(
+                election=locked_registration.election
             )
 
-        verification.status = (
-            VoterVerification.Status.MANUAL_VERIFIED
-        )
+            identifier_fields = list(
+                registration_form.fields.filter(
+                    is_identifier=True
+                ).values_list(
+                    "field_key",
+                    flat=True,
+                )
+            )
 
-        verification.method = (
-            VoterVerification.Method.MANUAL
-        )
+            current_values = {
+                response.field.field_key: str(response.value).strip().lower()
+                for response in locked_registration.responses.select_related(
+                    "field"
+                )
+            }
 
+            verified_registrations = (
+                VoterRegistration.objects
+                .filter(
+                    election=locked_registration.election,
+                    status=VoterRegistration.Status.VERIFIED,
+                )
+                .exclude(pk=locked_registration.pk)
+                .prefetch_related("responses__field")
+            )
+
+            for existing_registration in verified_registrations:
+                existing_values = {
+                    response.field.field_key: str(response.value).strip().lower()
+                    for response in existing_registration.responses.all()
+                }
+
+                if identifier_fields and all(
+                    current_values.get(field)
+                    and current_values.get(field) == existing_values.get(field)
+                    for field in identifier_fields
+                ):
+                    raise ValueError(
+                        "Another registration with the same identity "
+                        "details has already been verified for this election. "
+                        "This duplicate registration cannot be approved."
+                    )
+        
+
+        if verification.matched_record_id:
+            matched_record = (
+                OfficialVoterRecord.objects
+                .select_for_update()
+                .get(pk=verification.matched_record_id)
+            )
+
+            already_verified = (
+                VoterVerification.objects
+                .filter(
+                    matched_record=matched_record,
+                    status__in=[
+                        VoterVerification.Status.AUTO_VERIFIED,
+                        VoterVerification.Status.MANUAL_VERIFIED,
+                    ],
+                )
+                .exclude(pk=verification.pk)
+                .exists()
+            )
+
+            if matched_record.is_matched or already_verified:
+                raise ValueError(
+                    "This official voter record has already been "
+                    "assigned to another verified registration. "
+                    "Review the existing claim before approving this one."
+                )
+
+        verification.status = VoterVerification.Status.MANUAL_VERIFIED
+        verification.method = VoterVerification.Method.MANUAL
         verification.notes = (
             notes.strip()
             if notes
-            else "Approved after manual verification."
+            else "Approved after manual identity verification."
         )
-
         verification.verified_by = admin
         verification.verified_at = timezone.now()
-
         verification.save()
 
-        registration.status = (
-            VoterRegistration.Status.VERIFIED
-        )
-
-        registration.verified_by = admin
-        registration.verified_at = timezone.now()
-        registration.rejection_reason = None
-
-        registration.save(
+        locked_registration.status = VoterRegistration.Status.VERIFIED
+        locked_registration.verified_by = admin
+        locked_registration.verified_at = timezone.now()
+        locked_registration.rejection_reason = None
+        locked_registration.save(
             update_fields=[
                 "status",
                 "verified_by",
@@ -1288,20 +1636,12 @@ class VerificationManagementService:
             ]
         )
 
-        if (
-            verification.matched_record
-            and not verification.matched_record.is_matched
-        ):
-            verification.matched_record.is_matched = True
-
-            verification.matched_record.save(
-                update_fields=[
-                    "is_matched"
-                ]
-            )
+        if verification.matched_record_id:
+            matched_record.is_matched = True
+            matched_record.save(update_fields=["is_matched"])
 
         VoterActivationTokenService.schedule_issue_after_commit(
-            registration.id
+            locked_registration.id
         )
 
         return verification

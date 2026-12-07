@@ -68,3 +68,45 @@ Blockchain Voting System
             [email],
             fail_silently=False,
         )
+
+
+    @staticmethod
+    def send_duplicate_review_email(
+        email,
+        election_title,
+    ):
+        subject = (
+            "Important: Voter Registration Under Additional Review"
+        )
+
+        message = f"""
+Hello,
+
+We received more than one voter registration submission
+associated with your official voter identity for:
+
+{election_title}
+
+As a precaution, your latest registration submission
+has been placed under additional review.
+
+This does not mean that your registration has been rejected.
+
+If you need clarification or assistance, please contact
+your Election Administrator or Election Head.
+
+For your security, please do not share your password
+or any account activation links with anyone.
+
+Regards,
+Election Administration Team
+Blockchain Voting System
+"""
+
+        send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [email],
+            fail_silently=False,
+        )
